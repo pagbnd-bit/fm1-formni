@@ -20,6 +20,7 @@
  *   leds                         print the lit buttons and keys
  *   expect WHAT VALUE            check state: exit 1 on mismatch; VALUE "<N" / ">N" is a bound
  *   reboot                       re-run boot from the simulated flash (persistence test)
+ *   legacy 1|2                   put a project as format 1 / 2 saved it into the flash (then: reboot, expect)
  *   listen                       a screen reader starts listening (HELLO, again every 2 s): each SAY is printed
  *                                ("said: ..."; "said!:" cuts off what was being said)
  *   where                        the reader asks for everything on the screen
@@ -584,7 +585,28 @@ int main(int argc, char **argv)
             printf("\n");
         } else if (!strcmp(cmd, "expect"))
             fails += expect(a, b);
-        else if (!strcmp(cmd, "reboot")) {
+        else if (!strcmp(cmd, "legacy")) {          /* flash holds a project as format 1 / 2 saved it (the migration test) */
+            project_v2_t o;
+            int i;
+            memset(&o, 0, sizeof o);
+            o.magic = PROJ_MAGIC;
+            o.format = atoi(a) == 1 ? 1u : 2u;
+            for (i = 0; i < PROJ_V2_NPAR; i++)
+                o.par[i] = om_param_info(i)->def;
+            o.par[P_VOICE1] = 33;
+            o.par[P_RHYTHM] = 3;
+            o.par[P_TEMPO] = 90;
+            o.par[P_CREV] = o.format == 1u ? 1 : 40;     /* format 1: Lo-fi's slot (0 / 1) */
+            for (i = 0; i < NPADS; i++)
+                o.pad_root[i] = (uint8_t)i;
+            o.pad_root[4] = 9;
+            o.pad_type[4] = CH_MIN;
+            o.hold = 1;
+            o.sync = 1;
+            o.leds = 2;
+            o.strings = 1;
+            plat_store_save(OBJ_PROJ, &o, sizeof o);
+        } else if (!strcmp(cmd, "reboot")) {
             memset(&proj, 0, sizeof proj);
             boot();
         } else if (!strcmp(cmd, "listen")) {

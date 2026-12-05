@@ -1,0 +1,136 @@
+# FoMni's additions: the Synth and Voices pages, the new parameters, saving, and the older project formats.
+# (parameter numbers: omni.h P_*: 4 Rhythm, 16 Cutoff, 17 Reso, 18 Attack, 19 Release, 20 Vibrato,
+#  21 Harp tone, 22 Chord tone, 23 Bass tone)
+wait 100
+expect view 0
+# FX steps Sound, Synth, Voices, and back to Sound; EDIT steps through every page
+tap FX
+expect view 2
+tap FX
+expect view 3
+shot synth.png
+tap FX
+expect view 4
+shot voices.png
+tap FX
+expect view 2
+tap EDIT
+expect view 3
+tap EDIT
+expect view 4
+tap EDIT
+expect view 5
+tap HOME
+expect view 0
+# the defaults are the OM-84's own: filter open, no vibrato, its waves, Release 50
+expect par16 100
+expect par17 0
+expect par18 0
+expect par19 50
+expect par20 0
+expect par21 0
+expect par22 0
+expect par23 0
+# the Synth page's knobs
+tap FX
+tap FX
+expect view 3
+spin K1 -40
+expect par16 60
+spin K2 30
+expect par17 30
+spin K3 20
+expect par18 20
+spin K4 -10
+expect par19 40
+wait 150
+shot synth_set.png
+# the Voices page's knobs, and their limits
+tap FX
+expect view 4
+spin K1 3
+expect par21 3
+spin K2 6
+expect par22 6
+spin K3 2
+expect par23 2
+spin K4 15
+expect par20 15
+spin K1 20
+expect par21 7
+spin K2 20
+expect par22 7
+spin K3 20
+expect par23 4
+wait 150
+shot voices_set.png
+# the rhythms: the list is longer (seventeen)
+tap SEQ
+expect view 1
+spin K1 30
+expect par4 16
+wait 150
+shot rhythm_house.png
+spin K1 -30
+expect par4 0
+# what the new settings sound like holds together: a chord and a strum with each tone, the filter, attack, vibrato
+tap FX
+tap FX
+tap FX
+expect view 4
+wav tones.wav
+key b1 down
+strum 0 15 20
+wait 700
+spin K1 -7
+strum 15 0 20
+wait 700
+spin K2 -7
+spin K3 -4
+spin K1 1
+strum 0 15 20
+wait 700
+key b1 up
+wait 1000
+wavstop
+expect chord_level <5
+expect peak_db_max -0.1
+expect peak_db_min -30
+# saving keeps them
+tap SAVE
+expect dirty 0
+reboot
+wait 100
+expect par16 60
+expect par17 30
+expect par18 20
+expect par19 40
+expect par20 15
+# a project saved before the synth parameters: its settings stay, the new ones take their defaults
+legacy 2
+reboot
+wait 100
+expect par0 33
+expect par4 3
+expect par5 90
+expect par11 40
+expect padroot4 9
+expect padtype4 1
+expect hold 1
+expect sync 1
+expect strings 1
+expect par16 100
+expect par17 0
+expect par18 0
+expect par19 50
+expect par20 0
+expect par21 0
+expect par22 0
+expect par23 0
+# a format 1 project: Lo-fi's slot gives Chord rev its default as before
+legacy 1
+reboot
+wait 100
+expect par0 33
+expect par11 25
+expect par16 100

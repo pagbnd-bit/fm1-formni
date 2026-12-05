@@ -10,7 +10,8 @@
 #define OM_VERSION "DEV"
 #endif
 #define PROJ_MAGIC 0x494E4D4Fu           /* "OMNI" */
-#define PROJ_FORMAT 2u                   /* 2: Lo-fi's slot became Chord rev (0.2); a format 1 loads */
+#define PROJ_FORMAT 3u                   /* 3: the synth parameters (filter, tones...) were added; a format 2 or 1 loads
+                                          * (project_load migrates it). 2: Lo-fi's slot became Chord rev (0.2) */
 #define NPADS 11                         /* the black keys: chord buttons */
 
 typedef struct {

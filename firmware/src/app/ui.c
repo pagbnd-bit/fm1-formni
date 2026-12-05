@@ -6,18 +6,21 @@
  *   black keys     the chord buttons; hold ENV for the minor, LFO for the 7th, both for the m7
  *   PLAY           the rhythm on / off (with SYNC START: it waits for the first chord)
  *   REC            SYNC START          ARP   CHORD HOLD          OCT- / OCT+   the plate's octave
- *   HOME SEQ FX SEL GLO   the pages: PLAY, RHYTHM, SOUND, CHORDS, SETUP (EDIT steps through them)
+ *   HOME SEQ FX SEL GLO   the pages: PLAY, RHYTHM, SOUND (FX again: SYNTH, then VOICES), CHORDS, SETUP
+ *                         (EDIT steps through all seven)
  *   SELECT tempo   ALGORITHM rhythm   PRESETS transpose   KNOB 1-4 the page's four values
  *   SAVE           saves (nothing else does: a dot in the header shows unsaved changes) */
 
-enum { V_PLAY, V_RHYTHM, V_SOUND, V_PADS, V_SETUP, NVIEWS };
-static const char *const VIEW_NAME[NVIEWS] = {"Play", "Rhythm", "Sound", "Chords", "Setup"};
+enum { V_PLAY, V_RHYTHM, V_SOUND, V_SYNTH, V_VOICES, V_PADS, V_SETUP, NVIEWS };
+static const char *const VIEW_NAME[NVIEWS] = {"Play", "Rhythm", "Sound", "Synth", "Voices", "Chords", "Setup"};
 /* the four knobs of each page: a parameter, or one of these */
 enum { K_PADROOT = 100, K_PADTYPE, K_LEDS, K_STRINGS, K_NONE };
 static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {P_VOICE1, P_VOICE2, P_SUSTAIN, P_CHORD},
     {P_RHYTHM, P_TEMPO, P_RHYVOL, P_ABC},
     {P_REVERB, P_SPACE, P_WIDTH, P_CREV},
+    {P_CUTOFF, P_RESO, P_ATTACK, P_RELEASE},
+    {P_HTONE, P_CTONE, P_BTONE, P_VIB},
     {K_PADROOT, K_PADTYPE, P_TRANSPOSE, P_OCTAVE},
     {P_TUNE, P_MIDI, K_LEDS, K_STRINGS},
 };
@@ -299,7 +302,9 @@ static void button(int b)
     switch (b) {
     case B_HOME: set_view(V_PLAY); break;
     case B_SEQ: set_view(V_RHYTHM); break;
-    case B_FX: set_view(V_SOUND); break;
+    case B_FX:                                   /* the sound pages: FX again steps Sound, Synth, Voices */
+        set_view(ui.view == V_SOUND ? V_SYNTH : ui.view == V_SYNTH ? V_VOICES : V_SOUND);
+        break;
     case B_SEL: set_view(V_PADS); break;
     case B_GLO: set_view(V_SETUP); break;
     case B_EDIT: set_view((ui.view + 1) % NVIEWS); break;
@@ -780,7 +785,7 @@ static void draw_knobs(void)
 static void leds(void)
 {
     uint32_t b = 0, k = 0, i;
-    static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_SEQ, B_FX, B_SEL, B_GLO};
+    static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_SEQ, B_FX, B_FX, B_FX, B_SEL, B_GLO};
     b |= 1u << VIEW_BTN[ui.view];
     if (om_playing)
         b |= (om_step & 3u) < 2u ? 1u << B_PLAY : 0u;

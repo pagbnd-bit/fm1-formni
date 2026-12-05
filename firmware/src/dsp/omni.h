@@ -35,6 +35,12 @@ enum {
     P_REVERB, P_SPACE, P_TUNE, P_CREV,                /* the strings' reverb send, reverb size, tune (cents),
                                                        * the chord and bass's reverb send (the drums are dry) */
     P_TRANSPOSE, P_OCTAVE, P_WIDTH, P_MIDI,           /* semitones, harp octave, stereo width, MIDI out */
+    /* FoMni's own (appended: the older parameters keep their numbers) */
+    P_CUTOFF, P_RESO, P_ATTACK, P_RELEASE,            /* low-pass over harp + chord + bass (100 = open, off), its
+                                                       * resonance, how fast strings and chord swell in, how long
+                                                       * the chord and bass take to let go (50 = the OM's) */
+    P_VIB, P_HTONE, P_CTONE, P_BTONE,                 /* vibrato depth (harp, chord, bass), the plain harp's wave,
+                                                       * the chord's wave, the bass's wave (0 = the OM's own) */
     P_NPARAMS
 };
 typedef struct {
@@ -53,6 +59,10 @@ typedef struct {
     uint8_t drum[32];
 } om_rhythm_t;
 const om_rhythm_t *om_rhythm(int i);
+#define OM_NRHY_ALL 17                         /* Chordian's ten (om_data.h) and FoMni's seven (om_extra.h) */
+#define OM_NHTONE 8                            /* wave choices: Harp Sine Tri Saw Square Pipe Glass Reed */
+#define OM_NCTONE 8                            /*  Organ Sine Tri Saw Square Flute Reed Brass */
+#define OM_NBTONE 5                            /*  Bass Sine Tri Saw Square */
 
 /* commands (main loop -> render) */
 void om_init(void);

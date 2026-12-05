@@ -6,6 +6,12 @@
 #include "fastmath.h"
 #include "om_data.h"
 #include "om_drums.h"
+#include "om_extra.h"
+
+/* the rhythms: Chordian's (om_data.h) then FoMni's (om_extra.h), one list */
+#define NRHY (OM_NRHYTHM + OM_NXRHYTHM)
+typedef char om_nrhy_check[(NRHY == OM_NRHY_ALL) ? 1 : -1];
+static inline const om_rhythm_t *RHY(int i) { return i < OM_NRHYTHM ? &OM_RHYTHM[i] : &OM_RHYTHM_X[i - OM_NRHYTHM]; }
 
 #ifdef OM_HOST
 #define OM_POOL
@@ -13,6 +19,7 @@
 #define OM_POOL __attribute__((section(".pool")))
 #endif
 #define BARRIER() __asm__ volatile("" ::: "memory")
+#define BLK_MAX 256
 
 const char *const OM_TYPE_NAME[CH_NTYPES] = {"", "m", "7", "M7", "m7", "dim", "aug", "sus4", "add9"};
 const char *const OM_NOTE_NAME[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
@@ -22,12 +29,22 @@ const int8_t OM_TYPE_TONES[CH_NTYPES][3] = {
 
 static const om_param_t PARAMS[P_NPARAMS] = {
     {"Voice 1", 0, 100, 80}, {"Voice 2", 0, 100, 45}, {"Sustain", 0, 100, 50}, {"Chord", 0, 100, 60},
-    {"Rhythm", 0, OM_NRHYTHM - 1, 0}, {"Tempo", 60, 240, 116}, {"Drums", 0, 100, 70}, {"Auto bass", 0, 1, 1},
+    {"Rhythm", 0, NRHY - 1, 0}, {"Tempo", 60, 240, 116}, {"Drums", 0, 100, 70}, {"Auto bass", 0, 1, 1},
     {"Reverb", 0, 100, 30}, {"Space", 0, 100, 55}, {"Tune", -50, 50, 0}, {"Chord rev", 0, 100, 25},
     {"Transpose", -6, 6, 0}, {"Octave", -1, 1, 0}, {"Width", 0, 100, 60}, {"MIDI out", 0, 1, 1},
+    {"Cutoff", 0, 100, 100}, {"Reso", 0, 100, 0}, {"Attack", 0, 100, 0}, {"Release", 0, 100, 50},
+    {"Vibrato", 0, 100, 0}, {"Harp tone", 0, OM_NHTONE - 1, 0}, {"Chord tone", 0, OM_NCTONE - 1, 0},
+    {"Bass tone", 0, OM_NBTONE - 1, 0},
 };
+static const char *const HTONE_NAME[OM_NHTONE] = {"Harp", "Sine", "Tri", "Saw", "Square", "Pipe", "Glass", "Reed"};
+static const char *const CTONE_NAME[OM_NCTONE] = {"Organ", "Sine", "Tri", "Saw", "Square", "Flute", "Reed", "Brass"};
+static const char *const BTONE_NAME[OM_NBTONE] = {"Bass", "Sine", "Tri", "Saw", "Square"};
+/* which wave of the bank (om_extra.h) each choice is; -1 is the OM's own */
+static const int8_t HTONE_WB[OM_NHTONE] = {-1, WB_SINE, WB_TRI, WB_SAW, WB_SQUARE, WB_PIPE, WB_GLASS, WB_REED};
+static const int8_t CTONE_WB[OM_NCTONE] = {-1, WB_SINE, WB_TRI, WB_SAW, WB_SQUARE, WB_FLUTE, WB_REED, WB_BRASS};
+static const int8_t BTONE_WB[OM_NBTONE] = {-1, WB_SINE, WB_TRI, WB_SAW, WB_SQUARE};
 
-const om_rhythm_t *om_rhythm(int i) { return &OM_RHYTHM[(unsigned)i < OM_NRHYTHM ? i : 0]; }
+const om_rhythm_t *om_rhythm(int i) { return RHY((unsigned)i < NRHY ? i : 0); }
 
 const om_param_t *om_param_info(int i) { return (i >= 0 && i < P_NPARAMS) ? &PARAMS[i] : &PARAMS[0]; }
 
@@ -53,7 +70,15 @@ void om_param_text(int i, int v, char *b)
     static const char *const ONOFF[2] = {"Off", "On"};
     const char *s = 0;
     if (i == P_RHYTHM)
-        s = OM_RHYTHM[v < 0 ? 0 : v % OM_NRHYTHM].name;
+        s = RHY(v < 0 ? 0 : v % NRHY)->name;
+    else if (i == P_HTONE)
+        s = HTONE_NAME[v < 0 ? 0 : v % OM_NHTONE];
+    else if (i == P_CTONE)
+        s = CTONE_NAME[v < 0 ? 0 : v % OM_NCTONE];
+    else if (i == P_BTONE)
+        s = BTONE_NAME[v < 0 ? 0 : v % OM_NBTONE];
+    else if (i == P_CUTOFF && v >= 100)
+        s = "Open";
     else if (i == P_ABC || i == P_MIDI)
         s = ONOFF[v ? 1 : 0];
     if (s) {
@@ -126,6 +151,20 @@ static int root, type;
 static uint8_t harp_n[OM_NSTR], chord_n[OM_NCHORD], bass_n;
 static uint8_t follow;                            /* om_strings(): strings still ringing follow a chord change */
 static int gate;
+
+/* FoMni's additions. At their defaults (open filter, no attack, no vibrato, the OM's own waves, Release 50)
+ * the sound is the OM-84's, sample for sample. */
+static const float *w_str2 = OM_WAVE_HARP, *w_chd = OM_WAVE_CHORD, *w_bas;   /* the waves in use (w_bas: 0 = own) */
+static float g_str2 = 1.0f, g_chd = 1.0f, g_bas = 1.0f;                       /* a new wave's gain: as loud as the OM's */
+static float att_rate = 0.05f;                    /* how fast a string's / chord's level rises (per sample) */
+static float rel_c = (1.0f / OM_SR) / 0.18f, rel_b = (1.0f / OM_SR) / 0.333f;   /* chord and bass release */
+static float vib_depth, vib_ph;                   /* vibrato: depth (fraction of pitch), phase (turns) */
+#define VIB_HZ 5.5f
+static float vibf[BLK_MAX / 16 + 2];              /* the pitch factor every 16 samples of this block */
+static int flt_on;                                /* the low-pass: off while Cutoff is open */
+static void filter_set(void);
+static float flt_g, flt_k, flt_a1, flt_a2, flt_a3;
+static float flt_s[3][2];                         /* its state, for left, right and the reverb send */
 
 static float sin3[360];                       /* Chordian's shimmer shape: |sin|^0.6 */
 static float shim_ph, shim_rate;
@@ -298,7 +337,7 @@ static void tempo_set(void) { step_len = OM_SR * 60.0f / ((float)par[P_TEMPO] * 
 
 static void do_step(void)
 {
-    const om_rhythm_t *r = &OM_RHYTHM[rh];
+    const om_rhythm_t *r = RHY(rh);
     uint8_t d = r->drum[step];
     int i;
     for (i = 0; i < OM_NDRUM; i++)
@@ -320,7 +359,7 @@ static void do_step(void)
         step = 0;
         if (rh_next != rh) {                     /* a new rhythm starts on the bar */
             rh = rh_next;
-            om_steps = OM_RHYTHM[rh].len;
+            om_steps = RHY(rh)->len;
         }
     }
 }
@@ -449,7 +488,7 @@ static void apply(int p, int v)
         rh_next = v;
         if (!om_playing) {
             rh = v;
-            om_steps = OM_RHYTHM[rh].len;
+            om_steps = RHY(rh)->len;
         }
         break;
     case P_TUNE:
@@ -463,6 +502,32 @@ static void apply(int p, int v)
             pan_l[i] = fm_cosf(a);
             pan_r[i] = fm_sinf(a);
         }
+        break;
+    case P_CUTOFF: case P_RESO: filter_set(); break;
+    case P_ATTACK: att_rate = 0.05f * fm_exp2f((float)v * -0.1f); break;      /* 0.05 (0) .. 0.00005 (100): ~0.5 s */
+    case P_RELEASE: {
+        float t = 0.18f * fm_exp2f((float)(v - 50) * (1.0f / 16.0f));         /* the chord's release; 0.18 s at 50 */
+        rel_c = (1.0f / OM_SR) / t;
+        rel_b = (1.0f / OM_SR) / (0.333f * (t / 0.18f));
+        break;
+    }
+    case P_VIB:
+        vib_depth = (float)v * 0.00035f;                                      /* up to +-0.035: about 60 cents */
+        if (vib_depth <= 0.0f)
+            for (i = 0; i < BLK_MAX / 16 + 2; i++)
+                vibf[i] = 1.0f;
+        break;
+    case P_HTONE:
+        w_str2 = HTONE_WB[v] < 0 ? OM_WAVE_HARP : OM_WB[HTONE_WB[v]];
+        g_str2 = HTONE_WB[v] < 0 ? 1.0f : OM_RMS_HARP;
+        break;
+    case P_CTONE:
+        w_chd = CTONE_WB[v] < 0 ? OM_WAVE_CHORD : OM_WB[CTONE_WB[v]];
+        g_chd = CTONE_WB[v] < 0 ? 1.0f : OM_RMS_CHORD;
+        break;
+    case P_BTONE:
+        w_bas = BTONE_WB[v] < 0 ? 0 : OM_WB[BTONE_WB[v]];
+        g_bas = OM_RMS_BASS;
         break;
     case P_MIDI:
         if (!v)
@@ -484,6 +549,8 @@ static void quiet(void)
         drum[i].on = 0;
     for (i = 0; i < 3; i++)
         om_midi_out(0xB0 | (uint32_t)i, 123, 0);
+    for (i = 0; i < 3; i++)
+        flt_s[i][0] = flt_s[i][1] = 0.0f;
 }
 
 void om_init(void)
@@ -494,6 +561,8 @@ void om_init(void)
         sin3[i] = s == 0.0f ? 0.0f : (s > 0.0f ? 1.0f : -1.0f) * fm_powf(fm_fabsf(s), 0.6f);
     }
     plate_init();
+    for (i = 0; i < BLK_MAX / 16 + 2; i++)
+        vibf[i] = 1.0f;
     q_r = q_w = 0;
     root = 0;
     type = CH_MAJ;
@@ -518,7 +587,7 @@ static void play_start(int from_top)
 {
     if (from_top) {
         rh = rh_next;
-        om_steps = OM_RHYTHM[rh].len;
+        om_steps = RHY(rh)->len;
         step = 0;
         pulse = 0;
     }
@@ -603,7 +672,7 @@ static void drain(void)
 }
 
 /* ------------------------------------------------------------- render --- */
-#define BLK 256
+#define BLK BLK_MAX
 static float mixl[BLK], mixr[BLK], send[BLK];
 
 static void render_strings(uint32_t n)
@@ -615,6 +684,7 @@ static void render_strings(uint32_t n)
         str_t *v = &str[s];
         float pos = v->pos, y1 = v->y1, y2 = v->y2, e = v->v, g = v->g, c = v->c, m = v->m;
         const float inc = v->inc, gl = pan_l[s], gr = pan_r[s];
+        float vf = 1.0f;
         uint32_t j;
         if (!v->on) {
             om_str_level[s] = 0.0f;
@@ -627,17 +697,18 @@ static void render_strings(uint32_t n)
                 int ph = (int)shim_ph + v->shim_off;
                 c = 1.0f - fm_exp2f(2.1768707f * fm_log2f(1.0f - c96));   /* 96 kHz coefficient at 44.1 */
                 m = (0.61f + 0.61f * sin3[ph % 360]) * v->modamt;
+                vf = vibf[j >> 4];
             }
             x1 = wave(OM_WAVE_HARP_BASE, pos) + wave(OM_WAVE_HARP_MOD, pos) * m;
-            x2 = wave(OM_WAVE_HARP, pos);
+            x2 = wave(w_str2, pos) * g_str2;
             y1 += c * (x1 - y1);
             y2 += c * (x2 - y2);
-            g += 0.05f * (e - g);
+            g += (e > g ? att_rate : 0.05f) * (e - g);
             o = (y1 * g1 + y2 * g2) * g;
             mixl[j] += o * gl;
             mixr[j] += o * gr;
             send[j] += o * rsend;
-            pos = adv(pos, inc);
+            pos = adv(pos, inc * vf);
             e -= sus_rate * (0.34f + 8.5f * e * e * e);
             if (e <= 0.0f) {
                 e = 0.0f;
@@ -680,7 +751,7 @@ static float env_step(cv_t *v, int bass)
         }
         break;
     case E_REL:
-        v->v -= bass ? (1.0f / OM_SR) / 0.333f * (0.5f + v->v) : (1.0f / OM_SR) / 0.18f;
+        v->v -= bass ? rel_b * (0.5f + v->v) : rel_c;
         break;
     case E_CUT:
         v->v -= (1.0f / OM_SR) / 0.004f;
@@ -710,12 +781,12 @@ static void render_chord(uint32_t n)
             continue;
         for (j = 0; j < n && v->st != E_OFF; j++) {
             float e = env_step(v, 0), o;
-            v->g += 0.05f * (e - v->g);
-            o = wave(OM_WAVE_CHORD, v->pos) * v->g * gc;
+            v->g += (e > v->g ? att_rate : 0.05f) * (e - v->g);
+            o = wave(w_chd, v->pos) * g_chd * v->g * gc;
             mixl[j] += o;
             mixr[j] += o;
             send[j] += o * csend;
-            v->pos = adv(v->pos, v->inc);
+            v->pos = adv(v->pos, v->inc * vibf[j >> 4]);
         }
         lvl = fm_maxf(lvl, v->v);
     }
@@ -725,11 +796,14 @@ static void render_chord(uint32_t n)
         for (j = 0; j < n && v->st != E_OFF; j++) {
             float e = env_step(v, 1), o;
             v->g += 0.05f * (e - v->g);
-            o = (wave(OM_WAVE_BASS_BASE, v->pos) + wave(OM_WAVE_BASS_MOD, v->pos) * (1.0f - e * e)) * v->g * gb;
+            if (w_bas)
+                o = wave(w_bas, v->pos) * g_bas * v->g * gb;
+            else
+                o = (wave(OM_WAVE_BASS_BASE, v->pos) + wave(OM_WAVE_BASS_MOD, v->pos) * (1.0f - e * e)) * v->g * gb;
             mixl[j] += o;
             mixr[j] += o;
             send[j] += o * csend * 0.5f;               /* a little: a wet bass muddies */
-            v->pos = adv(v->pos, v->inc);
+            v->pos = adv(v->pos, v->inc * vibf[j >> 4]);
         }
     }
     om_bass_level = bsv.st != E_OFF ? bsv.v : 0.0f;
@@ -759,13 +833,59 @@ static void render_drums(uint32_t n)
     }
 }
 
+/* the pitch factor for every 16 samples of the block (all 1 while Vibrato is 0) */
+static void vib_prepare(uint32_t n)
+{
+    uint32_t m, cnt = (n >> 4) + 1u;
+    if (vib_depth <= 0.0f)
+        return;
+    for (m = 0; m < cnt; m++)
+        vibf[m] = 1.0f + vib_depth * fm_sin_turns(vib_ph + (float)(m * 16u) * (VIB_HZ / OM_SR));
+    vib_ph += (float)n * (VIB_HZ / OM_SR);
+    vib_ph -= fm_floorf(vib_ph);
+}
+
+/* the low-pass (a TPT state-variable filter, stable up to the top of the range), over the harp, chord and bass
+ * and their reverb send; the drums, added after it, stay as they are */
+static inline float flt_run(float x, float *st)
+{
+    float v3 = x - st[1], v1 = flt_a1 * st[0] + flt_a2 * v3, v2 = st[1] + flt_a2 * st[0] + flt_a3 * v3;
+    st[0] = fm_flush(2.0f * v1 - st[0]);
+    st[1] = fm_flush(2.0f * v2 - st[1]);
+    return v2;
+}
+static void filter_block(uint32_t n)
+{
+    uint32_t j;
+    for (j = 0; j < n; j++) {
+        mixl[j] = flt_run(mixl[j], flt_s[0]);
+        mixr[j] = flt_run(mixr[j], flt_s[1]);
+        send[j] = flt_run(send[j], flt_s[2]);
+    }
+}
+static void filter_set(void)
+{
+    flt_on = par[P_CUTOFF] < 100;
+    if (flt_on) {
+        float fc = 40.0f * fm_exp2f((float)par[P_CUTOFF] * 0.0866f);    /* 40 Hz at 0, ~15 kHz at 99 */
+        flt_g = fm_tanf(FM_PI * fc / OM_SR);
+        flt_k = 2.0f - 1.85f * (float)par[P_RESO] * 0.01f;               /* 2 (none) .. 0.15 (a strong peak) */
+        flt_a1 = 1.0f / (1.0f + flt_g * (flt_g + flt_k));
+        flt_a2 = flt_g * flt_a1;
+        flt_a3 = flt_g * flt_a2;
+    }
+}
+
 static void render_chunk(int32_t *out, uint32_t n, float gain)
 {
     uint32_t j;
     for (j = 0; j < n; j++)
         mixl[j] = mixr[j] = send[j] = 0.0f;
+    vib_prepare(n);
     render_strings(n);
     render_chord(n);
+    if (flt_on)
+        filter_block(n);
     render_drums(n);
     for (j = 0; j < n; j++) {
         float wl, wr, l, r;
