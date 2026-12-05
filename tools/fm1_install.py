@@ -154,7 +154,8 @@ def logical_image(raw):
 
 
 def model_of(text):
-    return text.split("_")[0].removeprefix("ota-")
+    t = text.split("_")[0]
+    return t[4:] if t.startswith("ota-") else t
 
 
 # ------------------------------------------------------------------ MIDI ---
