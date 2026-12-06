@@ -10,7 +10,7 @@
 #define OM_RMS_CHORD 0.29673f
 #define OM_RMS_BASS 0.63215f
 
-#define OM_NXRHYTHM 7
+#define OM_NXRHYTHM 16
 static const om_rhythm_t OM_RHYTHM_X[OM_NXRHYTHM] = {
     {"Bossa", 32, 0, "T---R-T-T---R-T-T---R-T-T---R-T-", "O-----O---O---O-O-----O---O---O-",
      "RRRRRR5RRRRRRR5RRRRRRR5RRRRRRR5R",
@@ -33,6 +33,33 @@ static const om_rhythm_t OM_RHYTHM_X[OM_NXRHYTHM] = {
     {"House", 32, 0, "R-T-R-T-R-T-R-T-R-T-R-T-R-T-R-T-", "------O-------O-------O-------O-",
      "RRRRRRRRRRRRRR5RRRRRRRRRRRRRRR5R",
      {1, 0, 8, 0, 17, 0, 8, 0, 1, 0, 8, 0, 17, 0, 8, 0, 1, 0, 8, 0, 17, 0, 8, 0, 1, 0, 8, 0, 17, 0, 8, 0}},
+    {"Hip-hop", 32, 0, "T-----R---T---R-T-----R---T---R-", "T-------------R-T-------------R-",
+     "RRRRRRRRRRRRRRRRRRRRRRRRRR5RRRRR",
+     {5, 0, 4, 0, 20, 0, 4, 0, 4, 0, 5, 0, 20, 0, 4, 0, 5, 0, 4, 0, 20, 0, 4, 0, 4, 0, 5, 0, 20, 0, 4, 0}},
+    {"Punk", 32, 0, "T-T-T-T-T-T-T-T-T-T-T-T-T-T-T-T-", "O-------O-------O-------O-------",
+     "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+     {5, 0, 5, 0, 20, 0, 4, 0, 5, 0, 5, 0, 20, 0, 4, 0, 5, 0, 5, 0, 20, 0, 4, 0, 5, 0, 5, 0, 20, 0, 4, 0}},
+    {"Ska", 32, 0, "T--RT--RT--RT--RT--RT--RT--RT--R", "--O---O---O---O---O---O---O---O-",
+     "RRRR3RRR5RRR3RRRRRRR3RRR5RRR3RRR",
+     {5, 0, 4, 0, 6, 0, 4, 0, 5, 0, 4, 0, 6, 0, 4, 0, 5, 0, 4, 0, 6, 0, 4, 0, 5, 0, 4, 0, 6, 0, 4, 0}},
+    {"Shuffle", 24, 0, "T-RT-RT-RT-RT-RT-RT-RT-R", "---O-----O-----O-----O--",
+     "RRRRRR5RRRRRRRRRRR5RR3RR",
+     {5, 0, 4, 20, 0, 4, 5, 0, 4, 20, 0, 4, 5, 0, 4, 20, 0, 4, 5, 0, 4, 20, 0, 4}},
+    {"Breakbeat", 32, 0, "T-T-R-----T--R--T-T-R-----T--R--", "------O---------------O---------",
+     "RRRRRRRRRRRRRRRRRRRRRRRRRR5RRRRR",
+     {5, 0, 5, 0, 20, 0, 4, 0, 4, 0, 5, 0, 20, 0, 4, 0, 5, 0, 5, 0, 20, 0, 4, 16, 4, 0, 5, 0, 20, 0, 4, 0}},
+    {"Cha-cha", 32, 0, "T---R---T---T---T---R---T---T---", "----O-------O-O-----O-------O-O-",
+     "RRRRRRRR5RRRRRRRRRRRRRRR5RRRRRRR",
+     {7, 0, 4, 0, 4, 0, 4, 0, 5, 0, 4, 0, 6, 0, 6, 0, 7, 0, 4, 0, 4, 0, 4, 0, 5, 0, 4, 0, 6, 0, 6, 0}},
+    {"Rumba", 32, 0, "R-----T-T---R-T-R-----T-T---R-T-", "----O-----O---O-----O-----O---O-",
+     "RRRRRRRRRRRRRR5RRRRRRRRRRRRRRR5R",
+     {7, 0, 4, 0, 4, 0, 6, 0, 5, 0, 4, 0, 4, 0, 6, 0, 5, 0, 4, 0, 6, 0, 4, 0, 7, 0, 4, 0, 4, 0, 4, 0}},
+    {"Soul", 32, 0, "T--T-RT-T--T-RT-T--T-RT-T--T-RT-", "----O-------O-------O-------O---",
+     "RRRRRRRR5RR3RR5RRRRRRRRR5RR3RR5R",
+     {5, 0, 4, 0, 28, 0, 5, 0, 4, 0, 5, 0, 28, 0, 4, 0, 5, 0, 4, 0, 28, 0, 5, 0, 4, 0, 5, 0, 28, 0, 4, 0}},
+    {"Rock 3", 32, 0, "T-T-T-T-T-T-T-T-T-T-T-T-T-T-T-T-", "O-------O-------O-------O-------",
+     "RRRRRRRRRRRRRR5RRRRRRRRRRRRRRR5R",
+     {9, 0, 8, 0, 24, 0, 8, 0, 9, 0, 9, 0, 24, 0, 8, 0, 9, 0, 8, 0, 24, 0, 8, 0, 9, 0, 9, 0, 24, 0, 8, 0}},
 };
 
 enum { WB_SINE, WB_TRI, WB_SAW, WB_SQUARE, WB_PIPE, WB_GLASS, WB_REED, WB_FLUTE, WB_BRASS, WB_N };

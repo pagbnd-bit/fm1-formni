@@ -24,15 +24,9 @@ void project_defaults(void)
     proj.leds = 1;
 }
 
-/* the project as format 1 and 2 saved it: sixteen parameters, then the rest as now */
-#define PROJ_V2_NPAR 16
-typedef struct {
-    uint32_t magic, format;
-    int16_t par[PROJ_V2_NPAR];
-    uint8_t pad_root[NPADS], pad_type[NPADS];
-    uint8_t hold, sync, leds, strings;
-    uint8_t rsv[12];
-} project_v2_t;
+/* an older project is the same, but its parameter list was shorter: sixteen in formats 1 and 2, twenty-four in 3,
+ * twenty-eight in 4. */
+static int proj_npar(uint32_t format) { return format == 4u ? 28 : format == 3u ? 24 : 16; }
 
 static int project_valid(void)
 {
@@ -49,36 +43,51 @@ static int project_valid(void)
             return 0;
     if (proj.strings > 1u)                       /* (a project from before Strings has 0 here: Ring) */
         proj.strings = 0;
+    if (proj.kit >= OM_NKITS)
+        proj.kit = 0;
     return 1;
 }
 
-/* an older project, as loaded into the front of proj: its settings are kept, the new parameters get their defaults */
+/* an older project, as loaded into the front of proj (the parameters first, then the rest, as now): its settings
+ * are kept, the parameters it lacks take their defaults */
 static int project_migrate(void)
 {
-    project_v2_t old;
-    int i;
-    memcpy(&old, &proj, sizeof old);
-    if (old.magic != PROJ_MAGIC || (old.format != 2u && old.format != 1u))
+    uint8_t raw[sizeof proj], pr[NPADS], pt[NPADS], hold, sync, leds, strings;
+    uint32_t magic, format;
+    int16_t par[P_NPARAMS];
+    int i, n;
+    memcpy(raw, &proj, sizeof raw);
+    memcpy(&magic, raw, 4);
+    memcpy(&format, raw + 4, 4);
+    if (magic != PROJ_MAGIC || format < 1u || format >= PROJ_FORMAT)
         return 0;
-    for (i = 0; i < PROJ_V2_NPAR; i++) {
+    n = proj_npar(format);
+    for (i = 0; i < n; i++) {
         const om_param_t *p = om_param_info(i);
-        if (old.format == 1u && i == P_CREV)     /* 0.1: that slot was Lo-fi (0 / 1) */
-            old.par[i] = p->def;
-        if (old.par[i] < p->lo || old.par[i] > p->hi)
+        memcpy(&par[i], raw + 8 + 2 * i, 2);
+        if (format == 1u && i == P_CREV)         /* 0.1: that slot was Lo-fi (0 / 1) */
+            par[i] = p->def;
+        if (par[i] < p->lo || par[i] > p->hi)
             return 0;
     }
+    memcpy(pr, raw + 8 + 2 * n, NPADS);
+    memcpy(pt, raw + 8 + 2 * n + NPADS, NPADS);
+    hold = raw[8 + 2 * n + 2 * NPADS];
+    sync = raw[8 + 2 * n + 2 * NPADS + 1];
+    leds = raw[8 + 2 * n + 2 * NPADS + 2];
+    strings = raw[8 + 2 * n + 2 * NPADS + 3];
     for (i = 0; i < NPADS; i++)
-        if (old.pad_root[i] > 11u || old.pad_type[i] >= CH_NTYPES)
+        if (pr[i] > 11u || pt[i] >= CH_NTYPES)
             return 0;
-    project_defaults();                          /* the new parameters: their defaults */
-    for (i = 0; i < PROJ_V2_NPAR; i++)
-        proj.par[i] = old.par[i];
-    memcpy(proj.pad_root, old.pad_root, sizeof proj.pad_root);
-    memcpy(proj.pad_type, old.pad_type, sizeof proj.pad_type);
-    proj.hold = old.hold;
-    proj.sync = old.sync;
-    proj.leds = old.leds;
-    proj.strings = old.strings > 1u ? 0u : old.strings;
+    project_defaults();                          /* the parameters it lacks: their defaults */
+    for (i = 0; i < n; i++)
+        proj.par[i] = par[i];
+    memcpy(proj.pad_root, pr, NPADS);
+    memcpy(proj.pad_type, pt, NPADS);
+    proj.hold = hold;
+    proj.sync = sync;
+    proj.leds = leds;
+    proj.strings = strings > 1u ? 0u : strings;
     return 1;
 }
 

@@ -20,7 +20,7 @@
  *   leds                         print the lit buttons and keys
  *   expect WHAT VALUE            check state: exit 1 on mismatch; VALUE "<N" / ">N" is a bound
  *   reboot                       re-run boot from the simulated flash (persistence test)
- *   legacy 1|2                   put a project as format 1 / 2 saved it into the flash (then: reboot, expect)
+ *   legacy 1|2|3|4               put a project as format 1 / 2 / 3 / 4 saved it into the flash (then: reboot, expect)
  *   listen                       a screen reader starts listening (HELLO, again every 2 s): each SAY is printed
  *                                ("said: ..."; "said!:" cuts off what was being said)
  *   where                        the reader asks for everything on the screen
@@ -395,6 +395,8 @@ static int expect(const char *what, const char *val)
         got = om_playing;
     else if (!strcmp(what, "view"))
         got = ui.view;
+    else if (!strcmp(what, "kit"))
+        got = proj.kit;
     else if (!strcmp(what, "root"))
         got = ui.root;
     else if (!strcmp(what, "type"))
@@ -585,27 +587,36 @@ int main(int argc, char **argv)
             printf("\n");
         } else if (!strcmp(cmd, "expect"))
             fails += expect(a, b);
-        else if (!strcmp(cmd, "legacy")) {          /* flash holds a project as format 1 / 2 saved it (the migration test) */
-            project_v2_t o;
-            int i;
-            memset(&o, 0, sizeof o);
-            o.magic = PROJ_MAGIC;
-            o.format = atoi(a) == 1 ? 1u : 2u;
-            for (i = 0; i < PROJ_V2_NPAR; i++)
-                o.par[i] = om_param_info(i)->def;
-            o.par[P_VOICE1] = 33;
-            o.par[P_RHYTHM] = 3;
-            o.par[P_TEMPO] = 90;
-            o.par[P_CREV] = o.format == 1u ? 1 : 40;     /* format 1: Lo-fi's slot (0 / 1) */
+        else if (!strcmp(cmd, "legacy")) {          /* flash holds a project as format 1, 2 or 3 saved it (migration test) */
+            uint8_t o[256];
+            uint32_t fmt = (uint32_t)atoi(a), magic = PROJ_MAGIC;
+            int i, n = fmt == 4u ? 28 : fmt == 3u ? 24 : 16, at;
+            int16_t par[P_NPARAMS];
+            memset(o, 0, sizeof o);
+            for (i = 0; i < n; i++)
+                par[i] = om_param_info(i)->def;
+            par[P_VOICE1] = 33;
+            par[P_RHYTHM] = 3;
+            par[P_TEMPO] = 90;
+            par[P_CREV] = fmt == 1u ? 1 : 40;            /* format 1: Lo-fi's slot (0 / 1) */
+            if (n > P_CUTOFF)
+                par[P_CUTOFF] = 70;                      /* format 3: a synth parameter it already had */
+            if (n > P_KATK)
+                par[P_KATK] = 33;                        /* format 4: one of the keys' own */
+            memcpy(o, &magic, 4);
+            memcpy(o + 4, &fmt, 4);
+            for (i = 0; i < n; i++)
+                memcpy(o + 8 + 2 * i, &par[i], 2);
+            at = 8 + 2 * n;
             for (i = 0; i < NPADS; i++)
-                o.pad_root[i] = (uint8_t)i;
-            o.pad_root[4] = 9;
-            o.pad_type[4] = CH_MIN;
-            o.hold = 1;
-            o.sync = 1;
-            o.leds = 2;
-            o.strings = 1;
-            plat_store_save(OBJ_PROJ, &o, sizeof o);
+                o[at + i] = (uint8_t)i;                  /* pad_root */
+            o[at + 4] = 9;
+            o[at + NPADS + 4] = CH_MIN;                  /* pad_type[4] */
+            o[at + 2 * NPADS] = 1;                       /* hold */
+            o[at + 2 * NPADS + 1] = 1;                   /* sync */
+            o[at + 2 * NPADS + 2] = 2;                   /* leds */
+            o[at + 2 * NPADS + 3] = 1;                   /* strings */
+            plat_store_save(OBJ_PROJ, o, (uint32_t)(at + 2 * NPADS + 4 + 12));
         } else if (!strcmp(cmd, "reboot")) {
             memset(&proj, 0, sizeof proj);
             boot();

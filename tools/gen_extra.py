@@ -82,6 +82,46 @@ RHYTHMS = [
     rhythm("House", 32, bd=list(range(0, 32, 4)), sd=[4, 12, 20, 28], rd=list(range(2, 32, 4)),
            bass=[(s, 2, "5" if s % 16 == 14 else "R") for s in range(2, 32, 4)],
            chord_hits=[6, 14, 22, 30]),
+    # hip-hop (boom bap): a loose kick, the backbeat snare, 8th hats, a held chord
+    rhythm("Hip-hop", 32, bd=[0, 10, 16, 26], sd=[4, 12, 20, 28], hh=EVEN32,
+           bass=[(0, 6, "R"), (10, 4, "R"), (16, 6, "R"), (26, 4, "5")],
+           chord_hold=[(0, 14), (16, 14)]),
+    # punk: kick doubled up, snare on 2 and 4, straight 8th hats and 8th-note roots, a stab on each downbeat
+    rhythm("Punk", 32, bd=[0, 2, 8, 10, 16, 18, 24, 26], sd=[4, 12, 20, 28], hh=EVEN32,
+           bass=[(s, 2, "R") for s in range(0, 32, 2)],
+           chord_hits=[0, 8, 16, 24]),
+    # ska: kick on 1 and 3, rim on 2 and 4, 8th hats, the skank on the off-beat and a walking bass
+    rhythm("Ska", 32, bd=[0, 8, 16, 24], cl=[4, 12, 20, 28], hh=EVEN32,
+           bass=[(0, 3, "R"), (4, 3, "3"), (8, 3, "5"), (12, 3, "3"), (16, 3, "R"), (20, 3, "3"), (24, 3, "5"),
+                 (28, 3, "3")],
+           chord_hits=list(range(2, 32, 4))),
+    # shuffle in 12/8: a bar is twelve triplet steps, the hat plays 1st and 3rd of each triplet, snare on 2 and 4
+    rhythm("Shuffle", 24, bd=[0, 6, 12, 18], sd=[3, 9, 15, 21],
+           hh=[0, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 23],
+           bass=[(0, 2, "R"), (3, 2, "R"), (6, 2, "5"), (9, 2, "R"), (12, 2, "R"), (15, 2, "R"), (18, 2, "5"),
+                 (21, 2, "3")],
+           chord_hits=[3, 9, 15, 21]),
+    # breakbeat: a busy kick, a ghost snare before the second backbeat, 8th hats
+    rhythm("Breakbeat", 32, bd=[0, 2, 10, 16, 18, 26], sd=[4, 12, 20, 23, 28], hh=EVEN32,
+           bass=[(0, 2, "R"), (2, 2, "R"), (10, 3, "R"), (16, 2, "R"), (18, 2, "R"), (26, 3, "5")],
+           chord_hits=[6, 22]),
+    # cha-cha: the rim "cha-cha-cha" on beat 4 and the next 1, a kick on every second beat
+    rhythm("Cha-cha", 32, bd=[0, 8, 16, 24], cl=[0, 12, 14, 16, 28, 30], hh=EVEN32,
+           bass=[(0, 4, "R"), (8, 4, "5"), (12, 4, "R"), (16, 4, "R"), (24, 4, "5"), (28, 4, "R")],
+           chord_hits=[4, 12, 14, 20, 28, 30]),
+    # rumba: the rumba clave 3-2 (the third hit falls on the "and" of 4), an anticipated bass
+    rhythm("Rumba", 32, bd=[0, 8, 16, 24], cl=[0, 6, 14, 20, 24], hh=EVEN32,
+           bass=[(6, 2, "R"), (8, 4, "R"), (14, 2, "5"), (22, 2, "R"), (24, 4, "R"), (30, 2, "5")],
+           chord_hits=[4, 10, 14, 20, 26, 30]),
+    # soul: a walking bass under a syncopated kick, snare and ride (tambourine) on 2 and 4
+    rhythm("Soul", 32, bd=[0, 6, 10, 16, 22, 26], sd=[4, 12, 20, 28], rd=[4, 12, 20, 28], hh=EVEN32,
+           bass=[(0, 3, "R"), (3, 2, "R"), (6, 2, "R"), (8, 3, "5"), (11, 2, "3"), (14, 2, "5"), (16, 3, "R"),
+                 (19, 2, "R"), (22, 2, "R"), (24, 3, "5"), (27, 2, "3"), (30, 2, "5")],
+           chord_hits=[4, 12, 20, 28]),
+    # rock 3: a driving ride on the 8ths, kicks on 1, the "and" of 3, snare on 2 and 4
+    rhythm("Rock 3", 32, bd=[0, 8, 10, 16, 24, 26], sd=[4, 12, 20, 28], rd=EVEN32,
+           bass=[(s, 2, "5" if s % 16 == 14 else "R") for s in range(0, 32, 2)],
+           chord_hits=[0, 8, 16, 24]),
 ]
 
 # ------------------------------------------------------------------ waves --- #

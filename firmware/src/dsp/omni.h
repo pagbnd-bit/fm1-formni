@@ -41,6 +41,13 @@ enum {
                                                        * the chord and bass take to let go (50 = the OM's) */
     P_VIB, P_HTONE, P_CTONE, P_BTONE,                 /* vibrato depth (harp, chord, bass), the plain harp's wave,
                                                        * the chord's wave, the bass's wave (0 = the OM's own) */
+    P_KCUT, P_KRESO, P_KATK, P_KVIB,                  /* the keys (the harp strings) alone: their own low-pass
+                                                       * (100 = open, off), its resonance, attack and vibrato,
+                                                       * on top of the shared ones above */
+    /* the drums: which sound each of the five OM-84 slots plays (0 = its OM-84 sample, else a synthesised one),
+     * then all of them together: tuning in semitones, and decay (50 = as designed) */
+    P_DBD, P_DCL, P_DHH, P_DRD, P_DSD,
+    P_DTUNE, P_DDECAY,
     P_NPARAMS
 };
 typedef struct {
@@ -59,9 +66,14 @@ typedef struct {
     uint8_t drum[32];
 } om_rhythm_t;
 const om_rhythm_t *om_rhythm(int i);
-#define OM_NRHY_ALL 17                         /* Chordian's ten (om_data.h) and FoMni's seven (om_extra.h) */
+#define OM_NRHY_ALL 26                         /* Chordian's ten (om_data.h) and FoMni's sixteen (om_extra.h) */
 #define OM_NHTONE 8                            /* wave choices: Harp Sine Tri Saw Square Pipe Glass Reed */
 #define OM_NCTONE 8                            /*  Organ Sine Tri Saw Square Flute Reed Brass */
+#define OM_NDSOUND_BD 4                        /* drum sound choices per slot, the OM-84's own first */
+#define OM_NDSOUND_CL 5
+#define OM_NDSOUND_HH 4
+#define OM_NDSOUND_RD 4
+#define OM_NDSOUND_SD 5
 #define OM_NBTONE 5                            /*  Bass Sine Tri Saw Square */
 
 /* commands (main loop -> render) */

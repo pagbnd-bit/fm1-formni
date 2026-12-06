@@ -69,7 +69,7 @@ turn PRESET 2
 expect par12 2
 # the CHORDS page: press a button, change its chord
 tap SEL
-expect view 5
+expect view 8
 tapkey b10
 spin K1 -2
 spin K2 -2

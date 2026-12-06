@@ -1,25 +1,32 @@
 # FoMni's additions: the Synth and Voices pages, the new parameters, saving, and the older project formats.
-# (parameter numbers: omni.h P_*: 4 Rhythm, 16 Cutoff, 17 Reso, 18 Attack, 19 Release, 20 Vibrato,
-#  21 Harp tone, 22 Chord tone, 23 Bass tone)
+# (parameter numbers: omni.h P_*: 2 Sustain, 4 Rhythm, 16 Cutoff, 17 Reso, 18 Attack, 19 Release, 20 Vibrato,
+#  21 Harp tone, 22 Chord tone, 23 Bass tone, 24 Key cutoff, 25 Key reso, 26 Key attack, 27 Key vib,
+#  28 Kick, 29 Perc 1, 30 Hat, 31 Perc 2, 32 Snare, 33 Drum tune, 34 Drum decay;
+#  views: 0 Play, 1 Rhythm, 2 Kit, 3 Perc, 4 Sound, 5 Synth, 6 Voices, 7 Keys, 8 Chords, 9 Setup)
 wait 100
 expect view 0
-# FX steps Sound, Synth, Voices, and back to Sound; EDIT steps through every page
-tap FX
-expect view 2
-tap FX
-expect view 3
-shot synth.png
+# FX steps Sound, Synth, Voices, Keys, and back to Sound; EDIT steps through every page
 tap FX
 expect view 4
+tap FX
+expect view 5
+shot synth.png
+tap FX
+expect view 6
 shot voices.png
 tap FX
-expect view 2
-tap EDIT
-expect view 3
-tap EDIT
+expect view 7
+shot keys.png
+tap FX
 expect view 4
 tap EDIT
 expect view 5
+tap EDIT
+expect view 6
+tap EDIT
+expect view 7
+tap EDIT
+expect view 8
 tap HOME
 expect view 0
 # the defaults are the OM-84's own: filter open, no vibrato, its waves, Release 50
@@ -31,10 +38,14 @@ expect par20 0
 expect par21 0
 expect par22 0
 expect par23 0
+expect par24 100
+expect par25 0
+expect par26 0
+expect par27 0
 # the Synth page's knobs
 tap FX
 tap FX
-expect view 3
+expect view 5
 spin K1 -40
 expect par16 60
 spin K2 30
@@ -47,7 +58,7 @@ wait 150
 shot synth_set.png
 # the Voices page's knobs, and their limits
 tap FX
-expect view 4
+expect view 6
 spin K1 3
 expect par21 3
 spin K2 6
@@ -64,20 +75,155 @@ spin K3 20
 expect par23 4
 wait 150
 shot voices_set.png
-# the rhythms: the list is longer (seventeen)
+# the Keys page: the harp alone
+tap FX
+expect view 7
+spin K1 -50
+expect par24 50
+spin K2 25
+expect par25 25
+spin K3 40
+expect par26 40
+spin K4 30
+expect par27 30
+wait 150
+shot keys_set.png
+# the rhythms: the list is longer (twenty-six)
 tap SEQ
 expect view 1
-spin K1 30
-expect par4 16
+spin K1 40
+expect par4 25
 wait 150
 shot rhythm_house.png
 spin K1 -30
 expect par4 0
+# the drum pages: SEQ steps Rhythm, Kit, Perc, and back
+tap HOME
+tap SEQ
+expect view 1
+tap SEQ
+expect view 2
+wait 150
+shot kit.png
+tap SEQ
+expect view 3
+shot perc.png
+tap SEQ
+expect view 1
+tap EDIT
+expect view 2
+tap EDIT
+expect view 3
+tap EDIT
+expect view 4
+# the defaults: every slot plays the OM-84's own sample, untuned, decay as it is
+expect par28 0
+expect par29 0
+expect par30 0
+expect par31 0
+expect par32 0
+expect par33 0
+expect par34 50
+expect kit 0
+# the Kit knob sets all five sounds: 808 kick, cowbell, 808 hat, open hat, 808 snare
+tap SEQ
+tap SEQ
+expect view 2
+spin K1 1
+expect kit 1
+expect par28 1
+expect par29 2
+expect par30 1
+expect par31 1
+expect par32 1
+spin K1 4
+expect kit 5
+expect par28 3
+expect par32 4
+spin K1 9
+expect kit 5
+# each slot by hand: Kit page K2 Kick, K3 Snare, K4 Hat; Perc page K1 Perc 1, K2 Perc 2, K3 Tune, K4 Decay
+spin K1 -9
+expect kit 0
+expect par28 0
+spin K2 2
+expect par28 2
+spin K3 3
+expect par32 3
+spin K4 2
+expect par30 2
+spin K2 9
+expect par28 3
+spin K3 9
+expect par32 4
+spin K4 9
+expect par30 3
+wait 150
+shot kit_set.png
+tap SEQ
+expect view 3
+spin K1 3
+expect par29 3
+spin K2 2
+expect par31 2
+spin K3 -5
+expect par33 -5
+spin K4 -20
+expect par34 30
+spin K1 9
+expect par29 4
+spin K2 9
+expect par31 3
+spin K3 -30
+expect par33 -12
+spin K4 90
+expect par34 100
+wait 150
+shot perc_set.png
+# a rhythm played through each kit: sound, no silence, no clipping
+tap HOME
+tap SEQ
+spin K1 22
+expect par4 22
+tap SEQ
+expect view 2
+spin K1 -9
+wav drums.wav
+tap PLAY
+wait 3000
+spin K1 1
+wait 3000
+spin K1 1
+wait 3000
+spin K1 1
+wait 3000
+spin K1 1
+wait 3000
+spin K1 1
+wait 3000
+tap PLAY
+wait 800
+wavstop
+expect peak_db_max -0.1
+expect peak_db_min -30
+# back to the defaults for what follows
+spin K1 -9
+expect kit 0
+tap SEQ
+expect view 3
+spin K3 12
+spin K4 -50
+expect par33 0
+expect par34 50
+tap SEQ
+spin K1 -40
+expect par4 0
+tap HOME
 # what the new settings sound like holds together: a chord and a strum with each tone, the filter, attack, vibrato
 tap FX
 tap FX
 tap FX
-expect view 4
+expect view 6
 wav tones.wav
 key b1 down
 strum 0 15 20
@@ -106,6 +252,27 @@ expect par17 30
 expect par18 20
 expect par19 40
 expect par20 15
+expect par24 50
+expect par25 25
+expect par26 40
+expect par27 30
+# the drum choices and the kit are saved with the project (set a custom one first)
+tap SEQ
+tap SEQ
+spin K1 3
+spin K2 -9
+spin K2 1
+tap SEQ
+spin K3 4
+spin K4 20
+tap SAVE
+reboot
+wait 100
+expect kit 3
+expect par28 1
+expect par32 3
+expect par33 4
+expect par34 70
 # a project saved before the synth parameters: its settings stay, the new ones take their defaults
 legacy 2
 reboot
@@ -127,6 +294,32 @@ expect par20 0
 expect par21 0
 expect par22 0
 expect par23 0
+# a format 4 project (before the drum sounds): its settings stay, the drum sounds take their defaults
+legacy 4
+reboot
+wait 100
+expect par0 33
+expect par16 70
+expect par26 33
+expect par28 0
+expect par32 0
+expect par33 0
+expect par34 50
+expect kit 0
+expect padroot4 9
+expect strings 1
+# a format 3 project (before the keys' own parameters): its synth settings stay, the keys' take their defaults
+legacy 3
+reboot
+wait 100
+expect par0 33
+expect par16 70
+expect par24 100
+expect par25 0
+expect par26 0
+expect par27 0
+expect padroot4 9
+expect strings 1
 # a format 1 project: Lo-fi's slot gives Chord rev its default as before
 legacy 1
 reboot
@@ -134,3 +327,53 @@ wait 100
 expect par0 33
 expect par11 25
 expect par16 100
+# ENV and LFO held with a chord button still make the minor and the 7th, and are then not taps
+tap HOME
+tap SAVE
+legacy 2
+reboot
+wait 100
+press ENV
+tapkey b0
+release ENV
+expect type 1
+expect par26 0
+expect par2 50
+tapkey b0
+press LFO
+tapkey b0
+release LFO
+expect type 2
+expect par20 0
+# ENV on its own: the keys' envelope, Pluck -> Soft -> Swell -> Short -> Pluck (Key attack, Sustain)
+tap ENV
+expect par26 45
+expect par2 60
+tap ENV
+expect par26 75
+expect par2 90
+tap ENV
+expect par26 0
+expect par2 12
+tap ENV
+expect par26 0
+expect par2 50
+expect dirty 1
+# LFO on its own: vibrato on (40), off, on again (at the depth it had)
+tap LFO
+expect par20 40
+tap LFO
+expect par20 0
+tap LFO
+expect par20 40
+spin K1 0
+tap HOME
+tap FX
+tap FX
+tap FX
+spin K4 20
+expect par20 60
+tap LFO
+expect par20 0
+tap LFO
+expect par20 60

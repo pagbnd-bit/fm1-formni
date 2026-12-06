@@ -3,7 +3,7 @@
 FoMni turns your M-VAVE FM-1 into a chord harp, inspired by the Suzuki Omnichord. The 16 white
 keys are the strum plate: run a finger across them and they ring out the chord. The 11 black keys
 are the chord buttons. Under the strings, an organ-like chord and a bass hold the harmony, and the
-OM-84's ten rhythms, and seven more of FoMni's own, can play them in time (auto bass sync).
+OM-84's ten rhythms, and sixteen more of FoMni's own, can play them in time (auto bass sync).
 
 It's meant to be simple. There's one screen with four knobs a page, and no patterns to program.
 
@@ -36,7 +36,8 @@ firmware back, and an FM-1 that keeps crashing starts in a safe mode.
 
 ### The pages
 
-Each page puts four values on KNOB 1–4. Press EDIT to step through the pages, or press FX again to step through the three sound pages.
+Each page puts four values on KNOB 1–4. Press EDIT to step through the pages, press SEQ again to step through the rhythm and drum pages (Rhythm, Kit, Perc),
+or press FX again to step through the four sound pages.
 
 - The Play page (**HOME**) has Voice 1, Voice 2, Sustain and Chord level.
 - The Rhythm page (**SEQ**) has Rhythm, Tempo, Drums level and Auto bass. With Auto bass on, the bass and chord
@@ -45,12 +46,22 @@ Each page puts four values on KNOB 1–4. Press EDIT to step through the pages, 
   Chord rev, how much of the chord and bass go to the reverb. The drums stay dry.
 - The Synth page (**FX**, pressed twice) has Cutoff, a low-pass filter over the harp, chord and bass (100 is Open,
   and the filter is off); Reso, its resonance; Attack, how slowly the strings and chord swell in (it's subtle below
-  about 60, and the bass isn't affected); and Release, how long the chord and bass take to let go (50 is the
-  OM-84's).
+  the bass isn't affected); and Release, how long the chord and bass take to let go (50 is the OM-84's).
 - The Voices page (**FX**, pressed three times) picks the wave of the plain harp (Harp, Sine, Tri, Saw, Square, Pipe,
   Glass, Reed), of the chord (Organ, Sine, Tri, Saw, Square, Flute, Reed, Brass) and of the bass (Bass, Sine, Tri,
   Saw, Square). The first of each is the OM-84's own. KNOB 4 is Vibrato, a 5.5 Hz pitch wobble on all three.
   Harp tone changes Voice 2; Voice 1 keeps its shimmer.
+- The Kit page (**SEQ**, pressed twice) picks the drum sounds. Kit chooses a whole set at once (OM-84, 808, Rock,
+  Club, Latin, Brush); Kick, Snare and Hat then change one sound each, and the Kit reads Custom. The Perc page
+  (**SEQ** three times) has Perc 1 (the claves slot: Claves, Rim, Cowbell, Tom, Block), Perc 2 (the ride slot: Ride,
+  Open hat, Crash, Tamb), and Drum tune (+-12 semitones) and Drum decay (50 is as designed; lower is shorter, higher
+  longer) for all the drums. Every slot's first choice is the OM-84's own sample; the others are synthesised in the
+  firmware. On the OM-84's samples tuning changes the speed (so the length too), and Drum decay can only shorten them.
+  The rhythms are unchanged: they play whichever sounds are chosen, and a new sound is sent as its own General MIDI
+  note (a clap as 39, a cowbell as 56, and so on).
+- The Keys page (**FX**, pressed four times) shapes the strum plate alone, leaving the chord and bass as they are:
+  Key cutoff and Key reso (a low-pass for the strings), Key attack (how slowly they swell in) and Key vib (vibrato
+  added to the strings). These add to the Synth and Voices pages' settings.
 - On the Chords page (**SEL**), you can change the chord on any black key. Press the key, then turn Root (KNOB 1)
   and Type (KNOB 2). KNOB 3 and 4 set Transpose and Octave.
 - The Setup page (**GLO**) has Tune, MIDI out, Lights and Strings. With Lights on, the keys light up and the unlit
@@ -58,8 +69,14 @@ Each page puts four values on KNOB 1–4. Press EDIT to step through the pages, 
   what ringing strings do when you change chords. With Ring, they keep their notes. With Follow, they move to the
   new chord's notes and keep ringing, as on the Omnichord.
 
-The extra rhythms are Bossa, Reggae, Funk, Polka, Ballad (6/8), Half-time and House. At their default settings
-(Cutoff Open, Reso 0, Attack 0, Release 50, Vibrato 0, and the first tone of each) the sound is the OM-84's. Projects
+The extra rhythms are Bossa, Reggae, Funk, Polka, Ballad (6/8), Half-time, House, Hip-hop, Punk, Ska, Shuffle (12/8),
+Breakbeat, Cha-cha, Rumba, Soul and Rock 3.
+
+**ENV** and **LFO** have a second job. Held while you press a chord button they still make the minor and the 7th, as
+above. Tapped on their own, ENV steps the keys' envelope through Pluck, Soft, Swell and Short (it sets Key attack and
+Sustain; turn the knobs afterwards to taste), and LFO turns vibrato off, and back on at the depth it had (40 the first
+time). At their default settings
+(every Cutoff Open, every Reso, Attack and Vibrato 0, Release 50, the first tone of each, the OM-84's drum samples, Drum tune 0 and Drum decay 50) the sound is the OM-84's. Projects
 saved by earlier versions still load.
 
 **Voice 1** is the Omnichord's shimmering harp, and **Voice 2** is its plain one. Mix them, and

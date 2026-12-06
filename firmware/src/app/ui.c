@@ -6,21 +6,27 @@
  *   black keys     the chord buttons; hold ENV for the minor, LFO for the 7th, both for the m7
  *   PLAY           the rhythm on / off (with SYNC START: it waits for the first chord)
  *   REC            SYNC START          ARP   CHORD HOLD          OCT- / OCT+   the plate's octave
- *   HOME SEQ FX SEL GLO   the pages: PLAY, RHYTHM, SOUND (FX again: SYNTH, then VOICES), CHORDS, SETUP
- *                         (EDIT steps through all seven)
+ *   ENV LFO        held with a chord button: minor / 7th. Tapped on their own: ENV steps the keys' envelope
+ *                  (Pluck, Soft, Swell, Short), LFO turns vibrato off and on
+ *   HOME SEQ FX SEL GLO   the pages: PLAY, RHYTHM (SEQ again: KIT, PERC), SOUND (FX again: SYNTH, VOICES, KEYS),
+ *                         CHORDS, SETUP (EDIT steps through all ten)
  *   SELECT tempo   ALGORITHM rhythm   PRESETS transpose   KNOB 1-4 the page's four values
  *   SAVE           saves (nothing else does: a dot in the header shows unsaved changes) */
 
-enum { V_PLAY, V_RHYTHM, V_SOUND, V_SYNTH, V_VOICES, V_PADS, V_SETUP, NVIEWS };
-static const char *const VIEW_NAME[NVIEWS] = {"Play", "Rhythm", "Sound", "Synth", "Voices", "Chords", "Setup"};
+enum { V_PLAY, V_RHYTHM, V_KIT, V_PERC, V_SOUND, V_SYNTH, V_VOICES, V_KEYS, V_PADS, V_SETUP, NVIEWS };
+static const char *const VIEW_NAME[NVIEWS] = {"Play",   "Rhythm", "Kit",  "Perc",   "Sound",
+                                              "Synth",  "Voices", "Keys", "Chords", "Setup"};
 /* the four knobs of each page: a parameter, or one of these */
-enum { K_PADROOT = 100, K_PADTYPE, K_LEDS, K_STRINGS, K_NONE };
+enum { K_PADROOT = 100, K_PADTYPE, K_LEDS, K_STRINGS, K_KIT, K_NONE };
 static const uint8_t VIEW_KNOB[NVIEWS][4] = {
     {P_VOICE1, P_VOICE2, P_SUSTAIN, P_CHORD},
     {P_RHYTHM, P_TEMPO, P_RHYVOL, P_ABC},
+    {K_KIT, P_DBD, P_DSD, P_DHH},
+    {P_DCL, P_DRD, P_DTUNE, P_DDECAY},
     {P_REVERB, P_SPACE, P_WIDTH, P_CREV},
     {P_CUTOFF, P_RESO, P_ATTACK, P_RELEASE},
     {P_HTONE, P_CTONE, P_BTONE, P_VIB},
+    {P_KCUT, P_KRESO, P_KATK, P_KVIB},
     {K_PADROOT, K_PADTYPE, P_TRANSPOSE, P_OCTAVE},
     {P_TUNE, P_MIDI, K_LEDS, K_STRINGS},
 };
@@ -52,6 +58,8 @@ static struct {
     uint8_t npads_down;
     uint8_t root, type;                /* the chord (before transpose) */
     uint8_t armed;                     /* SYNC START waiting for a chord */
+    uint8_t env_i;                     /* ENV tapped: the keys' envelope (0 Pluck .. 3 Short) */
+    uint8_t vib_stash;                 /* LFO tapped: the vibrato depth to come back to */
     uint8_t dirty;                     /* the project changed since the last save */
     char msg[2][24];
     uint32_t msg_until;
@@ -135,6 +143,29 @@ static void chord_name(int root, int type, char *b)
 }
 
 /* ------------------------------------------------------------ values --- */
+/* drum kits: one choice of sound for each of the five slots (Kick, Perc 1, Hat, Perc 2, Snare). The Kit knob sets all
+ * five; each can be changed after (the Kit then reads Custom). */
+#define NSLOTS 5                       /* the drum slots: P_DBD .. P_DSD */
+static const struct {
+    const char *name;
+    uint8_t sound[NSLOTS];
+} KITS[OM_NKITS] = {
+    {"OM-84", {0, 0, 0, 0, 0}},
+    {"808", {1, 2, 1, 1, 1}},          /* 808 kick, cowbell, 808 hat, open hat, 808 snare */
+    {"Rock", {2, 1, 2, 2, 2}},         /* punchy kick, rim, tight hat, crash, snappy snare */
+    {"Club", {1, 1, 2, 1, 3}},         /* 808 kick, rim, tight hat, open hat, clap */
+    {"Latin", {2, 4, 3, 3, 2}},        /* punchy kick, block, shaker, tambourine, snappy snare */
+    {"Brush", {3, 1, 3, 3, 4}},        /* sub kick, rim, shaker, tambourine, brush */
+};
+static int kit_matches(int i)
+{
+    int s;
+    for (s = 0; s < NSLOTS; s++)
+        if (proj.par[P_DBD + s] != KITS[i].sound[s])
+            return 0;
+    return 1;
+}
+
 static int knob_get(int k)
 {
     if (k < P_NPARAMS)
@@ -147,6 +178,8 @@ static int knob_get(int k)
         return proj.leds;
     if (k == K_STRINGS)
         return proj.strings;
+    if (k == K_KIT)
+        return proj.kit;
     return 0;
 }
 static void knob_range(int k, int *lo, int *hi)
@@ -156,14 +189,14 @@ static void knob_range(int k, int *lo, int *hi)
         *hi = om_param_info(k)->hi;
     } else {
         *lo = 0;
-        *hi = k == K_PADROOT ? 11 : k == K_PADTYPE ? CH_NTYPES - 1 : k == K_LEDS ? 2 : k == K_STRINGS ? 1 : 0;
+        *hi = k == K_PADROOT ? 11 : k == K_PADTYPE ? CH_NTYPES - 1 : k == K_LEDS ? 2 : k == K_STRINGS ? 1 : k == K_KIT ? OM_NKITS - 1 : 0;
     }
 }
 static const char *knob_name(int k)
 {
     if (k < P_NPARAMS)
         return om_param_info(k)->name;
-    return k == K_PADROOT ? "Root" : k == K_PADTYPE ? "Type" : k == K_LEDS ? "Lights" : k == K_STRINGS ? "Strings" : "";
+    return k == K_PADROOT ? "Root" : k == K_PADTYPE ? "Type" : k == K_LEDS ? "Lights" : k == K_STRINGS ? "Strings" : k == K_KIT ? "Kit" : "";
 }
 static void knob_text(int k, char *b)
 {
@@ -184,6 +217,10 @@ static void knob_text(int k, char *b)
             ;
     } else if (k == K_STRINGS) {                 /* on a chord change, ringing strings keep their notes or follow */
         const char *n = v ? "Follow" : "Ring";
+        while ((*b++ = *n++))
+            ;
+    } else if (k == K_KIT) {                     /* the kit last chosen, or Custom once a sound was changed after it */
+        const char *n = kit_matches(v) ? KITS[v].name : "Custom";
         while ((*b++ = *n++))
             ;
     } else {
@@ -217,6 +254,11 @@ static void knob_set(int k, int v)
     } else if (k == K_STRINGS) {
         proj.strings = (uint8_t)v;
         om_strings(v);
+    } else if (k == K_KIT) {
+        int s;
+        proj.kit = (uint8_t)v;
+        for (s = 0; s < NSLOTS; s++)
+            knob_set(P_DBD + s, KITS[v].sound[s]);
     }
     mark_dirty();
 }
@@ -301,9 +343,34 @@ static void button(int b)
 {
     switch (b) {
     case B_HOME: set_view(V_PLAY); break;
-    case B_SEQ: set_view(V_RHYTHM); break;
-    case B_FX:                                   /* the sound pages: FX again steps Sound, Synth, Voices */
-        set_view(ui.view == V_SOUND ? V_SYNTH : ui.view == V_SYNTH ? V_VOICES : V_SOUND);
+    case B_SEQ:                                  /* the drum pages: SEQ again steps Rhythm, Kit, Perc */
+        set_view(ui.view == V_RHYTHM ? V_KIT : ui.view == V_KIT ? V_PERC : V_RHYTHM);
+        break;
+    case B_FX:                                   /* the sound pages: FX again steps Sound, Synth, Voices, Keys */
+        set_view(ui.view == V_SOUND ? V_SYNTH : ui.view == V_SYNTH ? V_VOICES : ui.view == V_VOICES ? V_KEYS : V_SOUND);
+        break;
+    case B_ENV: {                                /* a tap on its own (held with a chord button it makes the minor):
+                                                  * the keys' envelope: Pluck, Soft, Swell, Short */
+        static const struct {
+            const char *name;
+            uint8_t attack, sustain;
+        } ENVP[4] = {{"PLUCK", 0, 50}, {"SOFT", 45, 60}, {"SWELL", 75, 90}, {"SHORT", 0, 12}};
+        ui.env_i = (uint8_t)((ui.env_i + 1u) % 4u);
+        knob_set(P_KATK, ENVP[ui.env_i].attack);
+        knob_set(P_SUSTAIN, ENVP[ui.env_i].sustain);
+        say("KEY ENVELOPE", ENVP[ui.env_i].name);
+        break;
+    }
+    case B_LFO:                                  /* a tap on its own (held with a chord button it makes the 7th):
+                                                  * vibrato off, and back on at the depth it had (or 40) */
+        if (proj.par[P_VIB] > 0) {
+            ui.vib_stash = (uint8_t)proj.par[P_VIB];
+            knob_set(P_VIB, 0);
+            say("VIBRATO", "OFF");
+        } else {
+            knob_set(P_VIB, ui.vib_stash ? ui.vib_stash : 40);
+            say("VIBRATO", "ON");
+        }
         break;
     case B_SEL: set_view(V_PADS); break;
     case B_GLO: set_view(V_SETUP); break;
@@ -496,7 +563,7 @@ static void input(void)
             ui.btn_used &= ~m;
             if (i == B_PLAY)                   /* transport on the press */
                 button((int)i);
-        } else if (!(ui.btn_used & m) && i != B_PLAY && i != B_ENV && i != B_LFO) {
+        } else if (!(ui.btn_used & m) && i != B_PLAY) {   /* (ENV and LFO: only if not used with a chord) */
             button((int)i);
         }
     }
@@ -785,7 +852,7 @@ static void draw_knobs(void)
 static void leds(void)
 {
     uint32_t b = 0, k = 0, i;
-    static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_SEQ, B_FX, B_FX, B_FX, B_SEL, B_GLO};
+    static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_SEQ, B_SEQ, B_SEQ, B_FX, B_FX, B_FX, B_FX, B_SEL, B_GLO};
     b |= 1u << VIEW_BTN[ui.view];
     if (om_playing)
         b |= (om_step & 3u) < 2u ? 1u << B_PLAY : 0u;
@@ -811,8 +878,8 @@ static void leds(void)
  * with its knobs; a knob's value as it turns; the chord a button (or MIDI) plays; play and stop; what a
  * button did (say). WHERE (the reader asks, or it has just started listening) is everything on the screen.
  * Nothing is built while no reader listens. */
-#define SP_NV (P_NPARAMS + 4)                  /* the values watched: the parameters, the button's root and type, lights,
-                                                * strings */
+#define SP_NV (P_NPARAMS + 5)                  /* the values watched: the parameters, the button's root and type, lights,
+                                                * strings, kit */
 static struct {
     uint32_t ctx;                              /* the page, hashed: a change is said */
     int32_t chord;                             /* the chord said last: button | root | type, -1 none */
@@ -995,6 +1062,8 @@ static void speak_dump(void)
                         proj.pad_type[0] = (uint8_t)x;
                     else if (k == K_LEDS)
                         proj.leds = (uint8_t)x;
+                    else if (k == K_KIT)
+                        proj.kit = (uint8_t)x;
                     else
                         proj.strings = (uint8_t)x;
                     sp_n = 0;

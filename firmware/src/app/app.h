@@ -10,8 +10,10 @@
 #define OM_VERSION "DEV"
 #endif
 #define PROJ_MAGIC 0x494E4D4Fu           /* "OMNI" */
-#define PROJ_FORMAT 3u                   /* 3: the synth parameters (filter, tones...) were added; a format 2 or 1 loads
-                                          * (project_load migrates it). 2: Lo-fi's slot became Chord rev (0.2) */
+#define PROJ_FORMAT 5u                   /* 5: the drum sounds; 4: the keys' own parameters; 3: the synth parameters;
+                                          * 2: Lo-fi's slot became Chord rev; an older format loads (project_load
+                                          * migrates it) */
+#define OM_NKITS 6                       /* drum kits (ui.c) */
 #define NPADS 11                         /* the black keys: chord buttons */
 
 typedef struct {
@@ -23,7 +25,9 @@ typedef struct {
     uint8_t leds;                        /* lights: 0 off, 1 keys and the buttons' glow, 2 keys only */
     uint8_t strings;                     /* on a chord change, strings still ringing: 0 Ring (keep their notes),
                                           * 1 Follow (go on at the new chord's) */
-    uint8_t rsv[12];                     /* room to grow: an older, shorter project loads (zeros here) */
+    uint8_t kit;                         /* the drum kit last chosen on the Kit page (0 OM-84): the five drum sounds
+                                          * can be changed one by one after, which shows as Custom */
+    uint8_t rsv[11];                     /* room to grow: an older, shorter project loads (zeros here) */
 } project_t;
 
 extern project_t proj;
