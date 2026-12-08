@@ -57,12 +57,9 @@ static const uint8_t D_GM[OM_NDRUM][5] = {
     {51, 46, 49, 54, 0},
     {38, 38, 40, 39, 38},
 };
-static const char *const HTONE_NAME[OM_NHTONE] = {"Harp", "Sine", "Tri", "Saw", "Square", "Pipe", "Glass", "Reed"};
-static const char *const CTONE_NAME[OM_NCTONE] = {"Organ", "Sine", "Tri", "Saw", "Square", "Flute", "Reed", "Brass"};
+static const char *const HTONE_NAME[OM_NHTONE] = {"Harp", "E-Piano", "Organ", "Nylon", "Steel", "Clav", "Vibes", "Sine"};
+static const char *const CTONE_NAME[OM_NCTONE] = {"Organ", "E-Piano", "Drawbar", "Nylon", "Steel", "Clav", "Vibes", "Pad"};
 static const char *const BTONE_NAME[OM_NBTONE] = {"Bass", "Sine", "Tri", "Saw", "Square"};
-/* which wave of the bank (om_extra.h) each choice is; -1 is the OM's own */
-static const int8_t HTONE_WB[OM_NHTONE] = {-1, WB_SINE, WB_TRI, WB_SAW, WB_SQUARE, WB_PIPE, WB_GLASS, WB_REED};
-static const int8_t CTONE_WB[OM_NCTONE] = {-1, WB_SINE, WB_TRI, WB_SAW, WB_SQUARE, WB_FLUTE, WB_REED, WB_BRASS};
 static const int8_t BTONE_WB[OM_NBTONE] = {-1, WB_SINE, WB_TRI, WB_SAW, WB_SQUARE};
 
 const om_rhythm_t *om_rhythm(int i) { return RHY((unsigned)i < NRHY ? i : 0); }
@@ -177,8 +174,9 @@ static int gate;
 
 /* FoMni's additions. At their defaults (open filter, no attack, no vibrato, the OM's own waves, Release 50)
  * the sound is the OM-84's, sample for sample. */
-static const float *w_str2 = OM_WAVE_HARP, *w_chd = OM_WAVE_CHORD, *w_bas;   /* the waves in use (w_bas: 0 = own) */
-static float g_str2 = 1.0f, g_chd = 1.0f, g_bas = 1.0f;                       /* a new wave's gain: as loud as the OM's */
+static const float *w_bas;                       /* the bass's wave (0: its own) */
+static float g_bas = 1.0f;                        /* a new wave's gain: as loud as the OM's */
+static uint8_t kt_type, ct_type;                  /* the keys' and the chord's instrument (IN_*; 0: the OM's own) */
 static float att_rate = 0.05f, att_key = 0.05f, att_str = 0.05f;   /* how fast a chord's / the keys' / a string's level
                                                                     * rises (per sample): Attack, Key attack, the slower */
 static float rel_c = (1.0f / OM_SR) / 0.18f, rel_b = (1.0f / OM_SR) / 0.333f;   /* chord and bass release */
@@ -221,9 +219,187 @@ static inline float adv(float pos, float inc)
     return pos;
 }
 
+/* ---- instruments. The keys (harp strings) and the chord can be played as other instruments than the OM-84's. Each is
+ * a small model whose tone changes as the note rings, the way the real one's does:
+ *   E-Piano  two-operator FM (a Rhodes): a bark that fades, and a short bell-like tine on the attack
+ *   Organ    drawbar harmonics, two slightly detuned, a decaying percussive harmonic and a key click
+ *   Nylon, Steel, Clav   a plucked string: the spectrum is played from bright to dull as the note rings, with a pick
+ *            click and (guitars) the body's thump; Steel is doubled and detuned, Clav a narrow pulse, quick to dull
+ *   Vibes    FM with an inharmonic ratio, the bell's strike fading to a pure tone
+ *   Sine, Pad   a pure tone; three detuned voices
+ * They use the tables in om_extra.h and a few floats a voice: no delay lines. */
+enum { IN_NONE, IN_EPIANO, IN_ORGAN, IN_NYLON, IN_STEEL, IN_CLAV, IN_VIBES, IN_SINE, IN_PAD, IN_N };
+static const uint8_t HT_TYPE[8] = {IN_NONE, IN_EPIANO, IN_ORGAN, IN_NYLON, IN_STEEL, IN_CLAV, IN_VIBES, IN_SINE};
+static const uint8_t CT_TYPE[8] = {IN_NONE, IN_EPIANO, IN_ORGAN, IN_NYLON, IN_STEEL, IN_CLAV, IN_VIBES, IN_PAD};
+static const uint8_t TS_NYLON[4] = {WB_BR1, WB_BR2, WB_BR3, WB_BR4};
+static const uint8_t TS_STEEL[4] = {WB_BR0, WB_BR1, WB_BR2, WB_BR3};
+static const uint8_t TS_CLAV[4] = {WB_PLS0, WB_BR1, WB_BR3, WB_BR4};
+/* levels, so an instrument is as loud as the harp (IGS) or the organ (IGC) it replaces */
+static const float IGS[IN_N] = {0, 0.62f, 0.27f, 0.40f, 0.46f, 0.40f, 0.54f, 0.54f, 1.00f};
+static const float IGC[IN_N] = {0, 0.62f, 0.45f, 0.46f, 0.55f, 0.70f, 0.55f, 1.00f, 0.49f};
+
+typedef struct {
+    float ph2, ph3, bph;           /* further phases (100 to a cycle): detuned copies, the body */
+    float ix, iy, br, amp, ck, ba; /* FM index A and B, brightness (1 bright .. 0 dull), natural level, click, body */
+    float ixd, iyd, brd, ampd, ampf, ckd, bad;   /* what each is multiplied by every sample; the level's floor */
+    float bri;                     /* how bright this note starts: higher notes less */
+} inst_t;
+static uint32_t irng = 0x1F123BB5u;
+#define K_FM 15.91549f                         /* an FM index in radians -> table positions (100 / 2 pi) */
+
+static inline float expd(float tau) { return fm_expf(-1.0f / (tau * OM_SR)); }
+/* v * d, but 0 once it is inaudible: a value left to decay would end up denormal, which is slow */
+static inline float dk(float v, float d)
+{
+    v *= d;
+    return v < 1e-5f ? 0.0f : v;
+}
+static inline float inoise(void)
+{
+    irng ^= irng << 13;
+    irng ^= irng >> 17;
+    irng ^= irng << 5;
+    return (float)(int32_t)irng * (1.0f / 2147483648.0f);
+}
+static inline float wrap100(float p)
+{
+    float r = p - 100.0f * fm_floorf(p * 0.01f);
+    return r >= 100.0f ? r - 100.0f : r;
+}
+static inline float sin100(float p) { return wave(OM_WB[WB_SINE], p) * 0.70711f; }   /* unit amplitude */
+
+/* a note starts: its decays (a chord's last, then settle to a floor; a string's end with its envelope) */
+static void inst_start(inst_t *s, int type, int note, int chord, int fresh)
+{
+    const float f = 440.0f * tunefac * fm_exp2f((float)(note - 69) * (1.0f / 12.0f));
+    const float kf = fm_clampf(fm_powf(220.0f / f, 0.45f), 0.5f, 1.7f);       /* higher notes die faster */
+    s->ix = s->iy = s->amp = s->ck = s->ba = 1.0f;
+    s->bri = fm_clampf(((96.0f - (float)note) * (1.0f / 48.0f)), 0.35f, 1.0f);
+    s->br = s->bri;
+    if (fresh)
+        s->ph2 = s->ph3 = s->bph = 0.0f;
+    s->ixd = s->iyd = s->brd = s->bad = s->ckd = s->ampd = 1.0f;
+    s->ampf = 0.0f;
+    switch (type) {
+    case IN_EPIANO:
+        s->ixd = expd(0.40f * kf);
+        s->iyd = expd(0.05f);
+        if (chord) { s->ampd = expd(1.5f); s->ampf = 0.45f; }
+        break;
+    case IN_ORGAN:
+        s->ckd = expd(0.004f);
+        s->ixd = expd(0.30f);
+        break;
+    case IN_NYLON:
+        s->brd = expd(0.34f * kf);
+        s->ckd = expd(0.003f);
+        s->bad = expd(0.06f);
+        if (chord) { s->ampd = expd(1.0f); s->ampf = 0.10f; }
+        break;
+    case IN_STEEL:
+        s->brd = expd(0.55f * kf);
+        s->ckd = expd(0.0025f);
+        s->bad = expd(0.05f);
+        if (chord) { s->ampd = expd(1.2f); s->ampf = 0.12f; }
+        break;
+    case IN_CLAV:
+        s->brd = expd(0.12f * kf);
+        s->ckd = expd(0.002f);
+        if (chord) { s->ampd = expd(0.45f); s->ampf = 0.06f; }
+        break;
+    case IN_VIBES:
+        s->ixd = expd(0.35f * kf);
+        if (chord) { s->ampd = expd(1.6f); s->ampf = 0.25f; }
+        break;
+    default:
+        break;
+    }
+}
+
+/* one sample of an instrument at wave position pos (inc: its step, for the detuned copies) */
+static float inst_sample(int type, inst_t *s, float pos, float inc)
+{
+    float o = 0.0f;
+    switch (type) {
+    case IN_EPIANO: {
+        const float ia = (0.12f + 1.7f * s->ix) * (0.45f + 0.55f * s->bri), ib = 1.3f * s->iy;
+        o = sin100(wrap100(pos + ia * K_FM * sin100(pos)));
+        if (ib > 0.004f)
+            o += 0.3f * s->iy * sin100(wrap100(pos + ib * K_FM * sin100(wrap100(pos * 14.0f))));
+        s->ix = dk(s->ix, s->ixd);
+        s->iy = dk(s->iy, s->iyd);
+        break;
+    }
+    case IN_ORGAN:
+        s->ph2 = adv(s->ph2, inc * 1.0035f);
+        o = 0.5f * (wave(OM_WB[WB_PIPE], pos) + wave(OM_WB[WB_PIPE], s->ph2));
+        o += 0.3f * s->ix * sin100(wrap100(pos * 3.0f));       /* the percussive harmonic */
+        if (s->ck > 0.0f) {
+            o += 0.22f * s->ck * inoise();                     /* the key click */
+            s->ck = dk(s->ck, s->ckd);
+        }
+        s->ix = dk(s->ix, s->ixd);
+        break;
+    case IN_NYLON: case IN_STEEL: case IN_CLAV: {
+        const uint8_t *ts = type == IN_STEEL ? TS_STEEL : type == IN_CLAV ? TS_CLAV : TS_NYLON;
+        float u = (1.0f - s->br) * 3.0f, fr;
+        int i;
+        if (u < 0.0f)
+            u = 0.0f;
+        i = (int)u;
+        if (i > 2) {
+            i = 2;
+            fr = 1.0f;
+        } else {
+            fr = u - (float)i;
+        }
+        o = wave(OM_WB[ts[i]], pos) * (1.0f - fr) + wave(OM_WB[ts[i + 1]], pos) * fr;
+        if (type == IN_STEEL) {                                /* a doubled, detuned string */
+            s->ph2 = adv(s->ph2, inc * 1.0035f);
+            o = 0.8f * o + 0.2f * wave(OM_WB[ts[i]], s->ph2);
+        }
+        s->br = dk(s->br, s->brd);
+        if (s->ck > 0.0f) {                                    /* the pick's click */
+            o += s->ck * inoise() * (type == IN_CLAV ? 0.5f : 0.35f);
+            s->ck = dk(s->ck, s->ckd);
+        }
+        if (type != IN_CLAV && s->ba > 0.0f) {                 /* the guitar's body: a thump near 105 Hz */
+            s->bph += 0.2381f;
+            if (s->bph >= 100.0f)
+                s->bph -= 100.0f;
+            o += (type == IN_STEEL ? 0.2f : 0.28f) * s->ba * sin100(s->bph);
+            s->ba = dk(s->ba, s->bad);
+        }
+        break;
+    }
+    case IN_VIBES:
+        o = sin100(wrap100(pos + (0.10f + 1.5f * s->ix) * K_FM * sin100(wrap100(pos * 3.5f))));
+        o += 0.1f * sin100(wrap100(pos * 4.0f));
+        s->ix = dk(s->ix, s->ixd);
+        break;
+    case IN_SINE:
+        o = sin100(pos) + 0.1f * sin100(wrap100(pos * 2.0f));
+        break;
+    case IN_PAD:
+        s->ph2 = adv(s->ph2, inc * 1.004f);
+        s->ph3 = adv(s->ph3, inc * 0.996f);
+        o = (wave(OM_WB[WB_BR1], pos) + wave(OM_WB[WB_BR1], s->ph2) + wave(OM_WB[WB_BR1], s->ph3)) * 0.4f;
+        break;
+    default:
+        break;
+    }
+    if (s->ampd < 1.0f && s->amp > s->ampf) {                  /* a held chord's natural decay */
+        s->amp *= s->ampd;
+        if (s->amp < s->ampf)
+            s->amp = s->ampf;
+    }
+    return o * s->amp;
+}
+
 /* ---- harp strings */
 typedef struct {
     float pos, inc, v, g, y1, y2, k, c, m, modamt;
+    inst_t in;
     uint16_t shim_off;
     uint8_t on, note;
 } str_t;
@@ -248,7 +424,7 @@ static void str_note(str_t *v, int n)
 static void strum(int s)
 {
     str_t *v = &str[s];
-    int n = harp_n[s];
+    int n = harp_n[s], was_on = v->on;
     if (v->on && v->note != n)
         midi(0x80, v->note, 0);
     if (v->on)
@@ -261,6 +437,8 @@ static void strum(int s)
     v->on = 1;
     str_note(v, n);
     v->v = 1.0f;
+    if (kt_type)
+        inst_start(&v->in, kt_type, n, 0, !was_on);
     {   /* the shimmer: less on the higher strings; each string its own phase (Chordian's offsets) */
         int i = s * 12 / 15;
         v->modamt = 1.0f - (float)i / 17.0f;
@@ -272,6 +450,7 @@ static void strum(int s)
 enum { E_OFF, E_DEC, E_SUS, E_REL, E_BDEC, E_CUT };
 typedef struct {
     float pos, inc, v, g;
+    inst_t in;
     uint8_t st, note;
 } cv_t;
 static cv_t chv[OM_NCHORD], bsv;
@@ -288,10 +467,13 @@ static void chord_cmd(char c)
     int i;
     if (c == 'T' || c == 'O') {
         for (i = 0; i < OM_NCHORD; i++) {
+            const int fresh = chv[i].st == E_OFF;
             if (chv[i].st != E_OFF)
                 midi(0x81, chv[i].note, 0);
             chv[i].note = chord_n[i];
             chv[i].inc = note_inc(chord_n[i]);
+            if (ct_type)
+                inst_start(&chv[i].in, ct_type, chord_n[i], 1, fresh);
             chv[i].v = 1.0f;
             chv[i].st = c == 'T' ? E_DEC : E_REL;
             midi(0x91, chord_n[i], 90);
@@ -653,14 +835,8 @@ static void apply(int p, int v)
             for (i = 0; i < BLK_MAX / 16 + 2; i++)
                 vibf[i] = vibk[i] = 1.0f;
         break;
-    case P_HTONE:
-        w_str2 = HTONE_WB[v] < 0 ? OM_WAVE_HARP : OM_WB[HTONE_WB[v]];
-        g_str2 = HTONE_WB[v] < 0 ? 1.0f : OM_RMS_HARP;
-        break;
-    case P_CTONE:
-        w_chd = CTONE_WB[v] < 0 ? OM_WAVE_CHORD : OM_WB[CTONE_WB[v]];
-        g_chd = CTONE_WB[v] < 0 ? 1.0f : OM_RMS_CHORD;
-        break;
+    case P_HTONE: kt_type = HT_TYPE[v]; break;
+    case P_CTONE: ct_type = CT_TYPE[v]; break;
     case P_BTONE:
         w_bas = BTONE_WB[v] < 0 ? 0 : OM_WB[BTONE_WB[v]];
         g_bas = OM_RMS_BASS;
@@ -816,6 +992,40 @@ static void drain(void)
 #define BLK BLK_MAX
 static float mixl[BLK], mixr[BLK], send[BLK];
 
+/* a string played as an instrument: it replaces both harp layers; Voice 1 and Voice 2 together set its level */
+static void render_string_inst(str_t *v, int s, uint32_t n, float gi)
+{
+    float pos = v->pos, e = v->v, g = v->g, vf = 1.0f;
+    const float inc = v->inc, gl = pan_l[s], gr = pan_r[s];
+    const int organ = kt_type == IN_ORGAN;
+    uint32_t j;
+    for (j = 0; j < n; j++) {
+        float ea, o;
+        if (!(j & 15u))
+            vf = vibk[j >> 4];
+        ea = organ ? fm_minf(1.0f, e * 3.2f) : e;             /* an organ holds, then lets go */
+        g += (ea > g ? att_str : 0.05f) * (ea - g);
+        o = inst_sample(kt_type, &v->in, pos, inc * vf) * g * gi;
+        mixl[j] += o * gl;
+        mixr[j] += o * gr;
+        send[j] += o * rsend;
+        pos = adv(pos, inc * vf);
+        e -= sus_rate * (0.34f + 8.5f * e * e * e);
+        if (e <= 0.0f) {
+            e = 0.0f;
+            if (g < 1e-4f) {
+                v->on = 0;
+                midi(0x80, v->note, 0);
+                break;
+            }
+        }
+    }
+    v->pos = pos;
+    v->v = e;
+    v->g = g;
+    om_str_level[s] = v->on ? e : 0.0f;
+}
+
 static void render_strings(uint32_t n)
 {
     const float g1 = v1 * (1.0f - 0.5f * v2) * 1.2f,
@@ -823,6 +1033,13 @@ static void render_strings(uint32_t n)
     int s;
     for (s = 0; s < OM_NSTR; s++) {
         str_t *v = &str[s];
+        if (kt_type) {
+            if (v->on)
+                render_string_inst(v, s, n, (g1 + g2) * IGS[kt_type]);
+            else
+                om_str_level[s] = 0.0f;
+            continue;
+        }
         float pos = v->pos, y1 = v->y1, y2 = v->y2, e = v->v, g = v->g, c = v->c, m = v->m;
         const float inc = v->inc, gl = pan_l[s], gr = pan_r[s];
         float vf = 1.0f;
@@ -841,7 +1058,7 @@ static void render_strings(uint32_t n)
                 vf = vibk[j >> 4];
             }
             x1 = wave(OM_WAVE_HARP_BASE, pos) + wave(OM_WAVE_HARP_MOD, pos) * m;
-            x2 = wave(w_str2, pos) * g_str2;
+            x2 = wave(OM_WAVE_HARP, pos);
             y1 += c * (x1 - y1);
             y2 += c * (x2 - y2);
             g += (e > g ? att_str : 0.05f) * (e - g);
@@ -923,7 +1140,10 @@ static void render_chord(uint32_t n)
         for (j = 0; j < n && v->st != E_OFF; j++) {
             float e = env_step(v, 0), o;
             v->g += (e > v->g ? att_rate : 0.05f) * (e - v->g);
-            o = wave(w_chd, v->pos) * g_chd * v->g * gc;
+            if (ct_type)
+                o = inst_sample(ct_type, &v->in, v->pos, v->inc * vibf[j >> 4]) * IGC[ct_type] * v->g * gc;
+            else
+                o = wave(OM_WAVE_CHORD, v->pos) * v->g * gc;
             mixl[j] += o;
             mixr[j] += o;
             send[j] += o * csend;

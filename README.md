@@ -47,10 +47,16 @@ or press FX again to step through the four sound pages.
 - The Synth page (**FX**, pressed twice) has Cutoff, a low-pass filter over the harp, chord and bass (100 is Open,
   and the filter is off); Reso, its resonance; Attack, how slowly the strings and chord swell in (it's subtle below
   the bass isn't affected); and Release, how long the chord and bass take to let go (50 is the OM-84's).
-- The Voices page (**FX**, pressed three times) picks the wave of the plain harp (Harp, Sine, Tri, Saw, Square, Pipe,
-  Glass, Reed), of the chord (Organ, Sine, Tri, Saw, Square, Flute, Reed, Brass) and of the bass (Bass, Sine, Tri,
-  Saw, Square). The first of each is the OM-84's own. KNOB 4 is Vibrato, a 5.5 Hz pitch wobble on all three.
-  Harp tone changes Voice 2; Voice 1 keeps its shimmer.
+- The Voices page (**FX**, pressed three times) chooses the instrument of the keys, of the chord and of the bass.
+  **Harp tone** is the sound of the strum plate: Harp (the OM-84's shimmering harp), E-Piano (an FM electric piano
+  whose bark fades as it rings), Organ (drawbar harmonics with a key click), Nylon and Steel (plucked guitar strings
+  that darken as they ring, Steel brighter and doubled), Clav (a quick, bright clavinet), Vibes (an FM bell) and Sine.
+  An instrument replaces the whole harp sound, and Voice 1 and Voice 2 together set its level. **Chord tone** is the
+  same idea for the chord: Organ (the OM-84's own), E-Piano, Drawbar, Nylon, Steel, Clav, Vibes and Pad; a guitar,
+  clav or vibes chord dies away like a strum while a key is held, an e-piano settles, an organ holds. **Bass tone** is
+  Bass (the OM-84's own), Sine, Tri, Saw or Square. KNOB 4 is Vibrato, a 5.5 Hz pitch wobble on all three. The Synth
+  and Keys pages' filter, Attack and Release work on these instruments too. The instruments are small models (FM,
+  drawbars, a spectrum that dulls over time), not recordings.
 - The Kit page (**SEQ**, pressed twice) picks the drum sounds. Kit chooses a whole set at once (OM-84, 808, Rock,
   Club, Latin, Brush); Kick, Snare and Hat then change one sound each, and the Kit reads Custom. The Perc page
   (**SEQ** three times) has Perc 1 (the claves slot: Claves, Rim, Cowbell, Tom, Block), Perc 2 (the ride slot: Ride,

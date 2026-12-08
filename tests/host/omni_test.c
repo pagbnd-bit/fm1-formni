@@ -209,6 +209,119 @@ int main(void)
     om_strum(3);
     run(2);
     check("MIDI out off: nothing sent", midi_n == 0);
+    /* the instruments: each tone of the keys and of the chord is a different sound, in tune, and about as loud as the
+     * harp / the OM's chord it replaces. (A tone that only changed a quiet layer, as the first Harp tone did, fails the
+     * difference test.) */
+    {
+        static float ref[44100], x[44100], caps[8][35280];
+        int t, u, w, i, n = 35280, tolerant, ok_pitch = 1, ok_level = 1, ok_diff = 1, ok_alive = 1;
+        const int string = 6;
+        float f0, p0, rref, lref;
+        om_init();
+        om_set(P_SUSTAIN, 100);
+        om_set(P_MIDI, 0);
+        for (t = 0; t < 8; t++) {
+            om_init();
+            om_set(P_MIDI, 0);
+            om_set(P_HTONE, t);
+            run(1);
+            om_strum(string);
+            for (w = 0; w < n; w += 256) {
+                om_render(buf, 256, 4096);
+                for (i = 0; i < 256 && w + i < n; i++)
+                    x[w + i] = (float)buf[2 * i] / 8388608.0f;
+            }
+            {
+                float e = 0.0f, d = 0.0f;
+                for (i = 0; i < n; i++) {
+                    e += x[i] * x[i];
+                    if (t)
+                        d += (x[i] - ref[i]) * (x[i] - ref[i]);
+                }
+                if (t == 0) {
+                    memcpy(ref, x, sizeof ref);
+                    rref = sqrtf(e / (float)n);
+                } else {
+                    const float level = 20.0f * log10f(sqrtf(e / (float)n) / rref), diff = sqrtf(d / e);
+                    ok_level &= level > -4.0f && level < 4.0f;
+                    ok_diff &= diff > 0.6f;
+                }
+                ok_alive &= e > 1e-6f;
+            }
+            memcpy(caps[t], x, sizeof caps[t]);
+            f0 = 440.0f * powf(2.0f, ((float)om_str_note[string] - 69.0f) / 12.0f);
+            p0 = 44100.0f / f0;
+            {   /* the pitch: the autocorrelation's best lag within 15% of the note's period */
+                const int lo = (int)(p0 * 0.85f), hi = (int)(p0 * 1.15f) + 1, a0 = 4410, len = 2048;
+                float best = -2.0f;
+                int L, bestL = lo;
+                for (L = lo; L <= hi; L++) {
+                    float sxy = 0.0f, sxx = 0.0f, syy = 0.0f, v;
+                    for (i = a0; i < a0 + len; i++) {
+                        sxy += x[i] * x[i + L];
+                        sxx += x[i] * x[i];
+                        syy += x[i + L] * x[i + L];
+                    }
+                    v = sxy / sqrtf(sxx * syy + 1e-20f);
+                    if (v > best) {
+                        best = v;
+                        bestL = L;
+                    }
+                }
+                tolerant = fabsf((float)bestL - p0) / p0 < 0.03f;
+                ok_pitch &= tolerant;
+            }
+        }
+        check("keys tones: every tone is in tune with its note", ok_pitch);
+        check("keys tones: every tone is within 4 dB of the harp's level", ok_level);
+        check("keys tones: every tone is a different sound from the harp", ok_diff);
+        for (t = 0; t < 8; t++)                                /* ... and from each other (the first Harp tone: 0.40) */
+            for (u = t + 1; u < 8; u++) {
+                float d = 0.0f, e = 0.0f;
+                for (i = 0; i < n; i++) {
+                    d += (caps[t][i] - caps[u][i]) * (caps[t][i] - caps[u][i]);
+                    e += 0.5f * (caps[t][i] * caps[t][i] + caps[u][i] * caps[u][i]);
+                }
+                ok_diff &= sqrtf(d / e) > 0.6f;
+            }
+        check("keys tones: every two tones differ clearly from each other", ok_diff);
+        ok_diff = 1;
+        check("keys tones: every tone sounds", ok_alive);
+        ok_level = ok_diff = ok_alive = 1;
+        for (t = 0; t < 8; t++) {
+            om_init();
+            om_set(P_MIDI, 0);
+            om_set(P_CTONE, t);
+            run(1);
+            om_chord(0, CH_MAJ);
+            om_gate(1);
+            for (w = 0; w < n; w += 256) {
+                om_render(buf, 256, 4096);
+                for (i = 0; i < 256 && w + i < n; i++)
+                    x[w + i] = (float)buf[2 * i] / 8388608.0f;
+            }
+            {
+                float e = 0.0f, d = 0.0f;
+                for (i = 0; i < n; i++) {
+                    e += x[i] * x[i];
+                    if (t)
+                        d += (x[i] - ref[i]) * (x[i] - ref[i]);
+                }
+                if (t == 0) {
+                    memcpy(ref, x, sizeof ref);
+                    lref = sqrtf(e / (float)n);
+                } else {
+                    const float level = 20.0f * log10f(sqrtf(e / (float)n) / lref), diff = sqrtf(d / e);
+                    ok_level &= level > -4.0f && level < 4.0f;
+                    ok_diff &= diff > 0.3f;
+                }
+                ok_alive &= e > 1e-6f;
+            }
+        }
+        check("chord tones: every tone is within 4 dB of the OM's chord", ok_level);
+        check("chord tones: every tone is a different sound from it", ok_diff);
+        check("chord tones: every tone sounds", ok_alive);
+    }
     printf("%s\n", bad ? "OMNI TEST FAILED" : "omni test passed");
     return bad != 0;
 }

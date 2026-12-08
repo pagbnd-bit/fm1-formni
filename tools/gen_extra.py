@@ -136,15 +136,18 @@ def harm(parts):
 
 
 WAVES = {
-    "SINE": harm({1: 1}),
+    "SINE": harm({1: 1}),                                                # the bass tones; FM and the instruments' sine
     "TRI": harm({n: (1 if (n // 2) % 2 == 0 else -1) / (n * n) for n in range(1, 40, 2)}),
     "SAW": harm({n: 1 / n for n in range(1, 25)}),
     "SQUARE": harm({n: 1 / n for n in range(1, 40, 2)}),
-    "PIPE": harm({1: 1, 2: .7, 3: .55, 4: .3, 6: .25, 8: .18}),
-    "GLASS": harm({1: 1, 3: .3, 5: .2, 8: .22, 11: .1}),
-    "REED": harm({1: 1, 3: .75, 5: .5, 7: .14, 9: .5, 11: .12, 13: .17}),
-    "FLUTE": harm({1: 1, 2: .2, 3: .06}),
-    "BRASS": harm({1: 1, 2: .8, 3: .65, 4: .5, 5: .4, 6: .3, 7: .22, 8: .16, 9: .1}),
+    "PIPE": harm({1: 1, 2: .7, 3: .55, 4: .3, 6: .25, 8: .18}),          # the organ's drawbars
+    # a plucked string's spectrum, bright to dull: played as the note rings, the tone darkens as a string's does
+    "BR0": harm({n: 1 / n for n in range(1, 29)}),
+    "BR1": harm({n: 1 / n ** 1.5 for n in range(1, 21)}),
+    "BR2": harm({n: 1 / n ** 2.2 for n in range(1, 15)}),
+    "BR3": harm({n: 1 / n ** 3.2 for n in range(1, 10)}),
+    "BR4": harm({1: 1, 2: .15}),
+    "PLS0": harm({n: math.sin(n * math.pi * 0.15) / n for n in range(1, 31)}),   # a narrow pulse: the clavinet
 }
 
 
