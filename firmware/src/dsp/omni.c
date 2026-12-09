@@ -9,9 +9,18 @@
 #include "om_extra.h"
 
 /* the rhythms: Chordian's (om_data.h) then FoMni's (om_extra.h), one list */
-#define NRHY (OM_NRHYTHM + OM_NXRHYTHM)
+#define NRHY (OM_NRHYTHM + OM_NXRHYTHM + OM_NUSER)
 typedef char om_nrhy_check[(NRHY == OM_NRHY_ALL) ? 1 : -1];
-static inline const om_rhythm_t *RHY(int i) { return i < OM_NRHYTHM ? &OM_RHYTHM[i] : &OM_RHYTHM_X[i - OM_NRHYTHM]; }
+/* the user's: drums only (the chord and bass parts can come from another rhythm, on the Parts page) */
+static const char USR_NONE[33] = "--------------------------------", USR_NOTE[33] = "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR";
+static om_rhythm_t user_r[OM_NUSER] = {{"User 1", 32, 0, USR_NONE, USR_NONE, USR_NOTE, {0}},
+                                       {"User 2", 32, 0, USR_NONE, USR_NONE, USR_NOTE, {0}}};
+static inline const om_rhythm_t *RHY(int i)
+{
+    return i < OM_NRHYTHM ? &OM_RHYTHM[i] : i < OM_NRHYTHM + OM_NXRHYTHM ? &OM_RHYTHM_X[i - OM_NRHYTHM]
+                                                                     : &user_r[i - OM_NRHYTHM - OM_NXRHYTHM];
+}
+om_rhythm_t *om_user(int slot) { return &user_r[slot & 1]; }
 
 #ifdef OM_HOST
 #define OM_POOL
@@ -39,7 +48,25 @@ static const om_param_t PARAMS[P_NPARAMS] = {
     {"Kick", 0, OM_NDSOUND_BD - 1, 0}, {"Perc 1", 0, OM_NDSOUND_CL - 1, 0}, {"Hat", 0, OM_NDSOUND_HH - 1, 0},
     {"Perc 2", 0, OM_NDSOUND_RD - 1, 0}, {"Snare", 0, OM_NDSOUND_SD - 1, 0},
     {"Drum tune", -12, 12, 0}, {"Drum decay", 0, 100, 50},
+    {"Chord part", 0, 2, 0}, {"Bass part", 0, 2, 0}, {"Chord from", 0, OM_NRHY_ALL, 0}, {"Bass from", 0, OM_NRHY_ALL, 0},
+    {"Change", 0, 2, 0}, {"Swing", 0, 100, 0},
+    {"Kick vol", 0, 100, 100}, {"Snare vol", 0, 100, 100}, {"Hat vol", 0, 100, 100}, {"Perc vol", 0, 100, 100},
+    {"Scale", 0, 7, 0}, {"Key", 0, 12, 0}, {"Quantize", 0, 3, 0},
+    {"Chord loop", 0, 2, 0}, {"Bars", 1, 8, 8}, {"Fill", 0, 3, 0},
 };
+static const char *const FILL_NAME[4] = {"Off", "Every 2", "Every 4", "Every 8"};
+static int loopn;                                /* loops of the rhythm played since it started, for the fill */
+static const char *const PROG_NAME[3] = {"Off", "Rec", "Play"};
+static const char *const SCALE_NAME[8] = {"Chord", "Major", "Minor", "Maj pent", "Min pent", "Blues", "Dorian", "Mixo"};
+static const char *const SKEY_NAME[13] = {"Chord", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const QUANT_NAME[4] = {"Off", "1/16", "1/8", "1/4"};
+/* the scales, as semitones above the tonic */
+static const uint8_t SCALE_N[8] = {0, 7, 7, 5, 5, 6, 7, 7};
+static const uint8_t SCALE_IV[8][7] = {{0}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10}, {0, 2, 4, 7, 9},
+                                       {0, 3, 5, 7, 10}, {0, 3, 5, 6, 7, 10}, {0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 10}};
+static const char *const LANE_NAME[3] = {"Pattern", "Hold", "Off"};
+static const char *const CHANGE_NAME[3] = {"Now", "Beat", "Bar"};
+enum { LM_PATTERN, LM_HOLD, LM_OFF };
 /* the names of the drum sounds, per slot: the OM-84's own sample first */
 static const char *const D_NAME[OM_NDRUM][5] = {
     {"OM-84", "808", "Punch", "Sub", 0},                       /* OM_BD: Kick */
@@ -97,6 +124,22 @@ void om_param_text(int i, int v, char *b)
         s = BTONE_NAME[v < 0 ? 0 : v % OM_NBTONE];
     else if ((i == P_CUTOFF || i == P_KCUT) && v >= 100)
         s = "Open";
+    else if (i == P_CMODE || i == P_BMODE)
+        s = LANE_NAME[v < 0 ? 0 : v % 3];
+    else if (i == P_CHANGE)
+        s = CHANGE_NAME[v < 0 ? 0 : v % 3];
+    else if (i == P_SCALE)
+        s = SCALE_NAME[v < 0 ? 0 : v % 8];
+    else if (i == P_SKEY)
+        s = SKEY_NAME[v < 0 ? 0 : v % 13];
+    else if (i == P_QUANT)
+        s = QUANT_NAME[v < 0 ? 0 : v % 4];
+    else if (i == P_PROG)
+        s = PROG_NAME[v < 0 ? 0 : v % 3];
+    else if (i == P_FILL)
+        s = FILL_NAME[v < 0 ? 0 : v % 4];
+    else if (i == P_CFROM || i == P_BFROM)
+        s = v <= 0 ? "Same" : RHY((v - 1) % NRHY)->name;
     else if (i >= P_DBD && i <= P_DSD)
         s = D_NAME[i - P_DBD][v < 0 ? 0 : v % (i == P_DBD || i == P_DHH || i == P_DRD ? 4 : 5)];
     else if (i == P_ABC || i == P_MIDI)
@@ -134,7 +177,7 @@ void om_voicing(int root, int type, int transpose, int octave, uint8_t harp[OM_N
 }
 
 /* ------------------------------------------------------------ commands --- */
-enum { C_SET, C_CHORD, C_GATE, C_STRUM, C_PLAY, C_PANIC, C_CLOCK, C_STRINGS };
+enum { C_SET, C_CHORD, C_GATE, C_STRUM, C_PLAY, C_PANIC, C_CLOCK, C_STRINGS, C_DRUM };
 #define QN 64u
 static uint32_t q[QN];
 static volatile uint32_t q_w, q_r;
@@ -151,6 +194,7 @@ void om_set(int p, int v) { post(C_SET, p, v); }
 void om_chord(int root, int type) { post(C_CHORD, root, type); }
 void om_gate(int on) { post(C_GATE, on, 0); }
 void om_strum(int s) { post(C_STRUM, s, 0); }
+void om_drum(int slot) { post(C_DRUM, slot, 0); }
 void om_play(int on) { post(C_PLAY, on, 0); }
 void om_panic(void) { post(C_PANIC, 0, 0); }
 void om_clock(int msg) { post(C_CLOCK, msg, 0); }
@@ -508,6 +552,15 @@ static void retune(void)
 {
     int i;
     om_voicing(root, type, par[P_TRANSPOSE], par[P_OCTAVE], harp_n, chord_n, &bass_n);
+    if (par[P_SCALE]) {                          /* the plate plays the scale, upward from the tonic nearest the chord's lowest */
+        const int n = SCALE_N[par[P_SCALE]], tonic = par[P_SKEY] ? par[P_SKEY] - 1 : root;
+        const int pc = ((tonic + par[P_TRANSPOSE]) % 12 + 12) % 12;
+        const int base = pc + 12 * ((harp_n[0] - pc + 6) / 12);
+        for (i = 0; i < OM_NSTR; i++) {
+            const int note = base + 12 * (i / n) + SCALE_IV[par[P_SCALE]][i % n];
+            harp_n[i] = (uint8_t)(note > 127 ? 127 : note);
+        }
+    }
     for (i = 0; i < OM_NSTR; i++) {
         str_t *v = &str[i];
         om_str_note[i] = harp_n[i];
@@ -623,8 +676,9 @@ static void drum_hit(int i)
         v->mdec = s->tm > 0.0f ? fm_expf(-1.0f / (s->tm * ds * sr)) : 0.0f;
         v->f0 = s->f0 * dtune;
         v->f1 = s->f1 * dtune;
-        for (k = 0; k < 6u; k++) {
-            v->minc[k] = METAL_HZ[(s->mm == 2 ? 4u : 0u) + k] * dtune / sr;
+        for (k = 0; k < 6u; k++) {                   /* (the cowbell uses the table's last two; the others are unused) */
+            const uint32_t at = (s->mm == 2 ? 4u : 0u) + k;
+            v->minc[k] = at < 6u ? METAL_HZ[at] * dtune / sr : 0.0f;
             v->mph[k] = (float)k * 0.1618f;
         }
         v->t = 0;
@@ -637,6 +691,30 @@ static void drum_hit(int i)
 
 /* ---- rhythm */
 static int rh, rh_next, step, pulse;            /* pulse: MIDI clock, 0..5 within a step */
+static float swing_mul[2] = {1.0f, 1.0f};        /* how long an even and an odd step last, as a share of a step */
+static int pend, pend_root, pend_type;           /* a chord change waiting for the beat or the bar */
+static int qn;                                   /* quantised strums waiting (see strum_q) */
+static float dgain[OM_NDRUM] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};   /* each drum's level: Kick vol .. Perc vol */
+
+static void lanes_resync(void);
+static void prog_tick(void);
+static void prog_mode(int v);
+static int gate_phys, prog_gate;                 /* a chord key held; the chord loop playing (either sounds the chord) */
+/* what a lane (0 the chord, 1 the bass) does now. Auto bass off: both are held by hand, as the OM does */
+static int lane_mode(int lane) { return par[P_ABC] ? par[lane ? P_BMODE : P_CMODE] : LM_HOLD; }
+/* the rhythm a lane takes its part from */
+static const om_rhythm_t *lane_src(int lane)
+{
+    const int from = par[lane ? P_BFROM : P_CFROM];
+    return from > 0 ? RHY((from - 1) % NRHY) : RHY(rh);
+}
+/* a chord change takes effect: the strings, the chord and the bass move to it */
+static void chord_apply(int r, int t)
+{
+    root = r % 12;
+    type = t < CH_NTYPES ? t : 0;
+    retune();
+}
 static float pulse_left, step_len;
 static uint32_t ext_age;                         /* render calls since the last clock tick */
 
@@ -647,6 +725,14 @@ static void do_step(void)
     const om_rhythm_t *r = RHY(rh);
     uint8_t d = r->drum[step];
     int i;
+    if (par[P_FILL] && step >= r->len - 4 && (loopn + 1) % (2 << (par[P_FILL] - 1)) == 0)
+        d |= 16u;                                /* the fill: the last beat of every 2nd, 4th or 8th loop, a snare roll */
+    if ((step & 3) == 0)
+        prog_tick();
+    if (pend && (par[P_CHANGE] == 0 || (par[P_CHANGE] == 2 ? step == 0 : (step & 3) == 0))) {   /* a chord waited */
+        pend = 0;
+        chord_apply(pend_root, pend_type);
+    }
     for (i = 0; i < OM_NDRUM; i++)
         if (d >> i & 1u) {
             uint8_t gm = D_GM[i][par[D_PAR[i]]];
@@ -655,15 +741,24 @@ static void do_step(void)
             midi(0x89, gm, 0);
         }
     om_drum_hit |= d;
-    if (gate && par[P_ABC]) {
-        if (r->bass[step] != '-')
-            bass_cmd(r->bass[step], r->note[step]);
-        if (r->chord[step] != '-')
-            chord_cmd(r->chord[step]);
+    if (gate) {                                  /* the parts: each from its own rhythm, cut or repeated to fit */
+        if (lane_mode(1) == LM_PATTERN) {
+            const om_rhythm_t *b = lane_src(1);
+            const int k = step % b->len;
+            if (b->bass[k] != '-')
+                bass_cmd(b->bass[k], b->note[k]);
+        }
+        if (lane_mode(0) == LM_PATTERN) {
+            const om_rhythm_t *c = lane_src(0);
+            const int k = step % c->len;
+            if (c->chord[k] != '-')
+                chord_cmd(c->chord[k]);
+        }
     }
     om_step = (uint8_t)step;
     if (++step >= r->len) {
         step = 0;
+        loopn++;
         if (rh_next != rh) {                     /* a new rhythm starts on the bar */
             rh = rh_next;
             om_steps = RHY(rh)->len;
@@ -784,6 +879,17 @@ static void apply(int p, int v)
     case P_SUSTAIN: sus_rate = (1.0f / OM_SR) / (0.366f + 2.734f * (float)v * 0.01f); break;
     case P_CHORD: cvol = (float)v * 0.01f; break;
     case P_RHYVOL: rvol = (float)v * 0.01f; break;
+    case P_ABC: case P_CMODE: case P_BMODE: lanes_resync(); break;
+    case P_SCALE: case P_SKEY: retune(); break;
+    case P_PROG: prog_mode(v); break;
+    case P_SWING:
+        swing_mul[0] = 1.0f + (float)v * 0.0034f;                             /* up to 1.34 : 0.66, the triplet swing */
+        swing_mul[1] = 1.0f - (float)v * 0.0034f;
+        break;
+    case P_DLK: dgain[OM_BD] = (float)v * 0.01f; break;
+    case P_DLS: dgain[OM_SD] = (float)v * 0.01f; break;
+    case P_DLH: dgain[OM_HH] = (float)v * 0.01f; break;
+    case P_DLP: dgain[OM_CLICK] = dgain[OM_RIDE] = (float)v * 0.01f; break;
     case P_REVERB: rsend = (float)v * 0.01f * (float)v * 0.01f; break;
     case P_CREV: csend = (float)v * 0.01f * (float)v * 0.01f; break;
     case P_SPACE:                                 /* the plate's decay: a small room to a long hall */
@@ -857,6 +963,7 @@ static void apply(int p, int v)
 static void quiet(void)
 {
     int i;
+    qn = 0;
     for (i = 0; i < OM_NSTR; i++)
         str[i].on = 0;
     for (i = 0; i < OM_NCHORD; i++)
@@ -900,6 +1007,265 @@ static void clock_pulse(void)
         pulse = 0;
 }
 
+/* ---- quantised strums. With Quantize on and the rhythm playing, a strum waits for the next 1/16, 1/8 or 1/4 note. A
+ * gesture (strums less than 0.2 s apart) is delayed as a whole by what its first strum waited, so the strings keep
+ * their spacing and a glissando is still a glissando. */
+#define QP_MAX 16
+static uint32_t clk, q_last, q_delay;               /* samples rendered; when the last strum came; its wait */
+static struct {
+    uint32_t due;
+    uint8_t s;
+} qpend[QP_MAX];
+static uint32_t quant_delay(void)
+{
+    const int div = par[P_QUANT] == 1 ? 1 : par[P_QUANT] == 2 ? 2 : 4;
+    const float plen = step_len * (1.0f / 6.0f);
+    float t = pulse_left > 0.0f ? pulse_left : 0.0f;      /* until the next pulse ... */
+    if (pulse)
+        t += (float)(6 - pulse) * plen;                   /* ... and the next step starts when pulse comes round to 0 */
+    t += (float)((div - step % div) % div) * step_len;    /* ... then on to the next 1/16, 1/8 or 1/4 */
+    return (uint32_t)t;
+}
+static void strum_q(int s)
+{
+    if (par[P_QUANT] && om_playing && !om_ext && qn < QP_MAX) {
+        if (clk - q_last > (uint32_t)(OM_SR * 0.2f))
+            q_delay = quant_delay();
+        q_last = clk;
+        qpend[qn].due = clk + q_delay;
+        qpend[qn].s = (uint8_t)s;
+        qn++;
+    } else {
+        strum(s);
+    }
+}
+/* the strums that are due; k (the next chunk) is cut short for one that is due inside it */
+static void strums_due(uint32_t *k)
+{
+    int i, j = 0;
+    for (i = 0; i < qn; i++) {
+        const int32_t dt = (int32_t)(qpend[i].due - clk);
+        if (dt <= 0) {
+            strum(qpend[i].s);
+        } else {
+            qpend[j++] = qpend[i];
+            if ((uint32_t)dt < *k)
+                *k = (uint32_t)dt;
+        }
+    }
+    qn = j;
+}
+static void strums_flush(void)
+{
+    int i;
+    for (i = 0; i < qn; i++)
+        strum(qpend[i].s);
+    qn = 0;
+}
+
+/* a chord key goes down or up: each lane sounds by hand (held) or leaves it to the pattern, or is off */
+static void lanes_gate(int on)
+{
+    const int cm = lane_mode(0), bm = lane_mode(1);
+    if (cm == LM_HOLD || (cm == LM_PATTERN && !om_playing))
+        chord_cmd(on ? 'T' : 'R');
+    else if (!on)
+        chord_cmd('R');
+    if (bm == LM_HOLD || (bm == LM_PATTERN && !om_playing)) {
+        bass_kind = 0;
+        bass_cmd(on ? 'T' : 'R', 'R');
+    } else if (!on) {
+        bass_cmd('R', 'R');
+    }
+}
+/* a lane's mode changed: what sounds now follows it */
+static void lanes_resync(void)
+{
+    const int cm = lane_mode(0), bm = lane_mode(1);
+    if (cm == LM_OFF || (cm == LM_PATTERN && om_playing))
+        chord_cmd('R');
+    else if (gate && chv[0].st == E_OFF)
+        chord_cmd('T');
+    if (bm == LM_OFF || (bm == LM_PATTERN && om_playing)) {
+        bass_cmd('R', 'R');
+    } else if (gate && bsv.st == E_OFF) {
+        bass_kind = 0;
+        bass_cmd('T', 'R');
+    }
+}
+/* ---- the chord loop. Chord changes are caught on the beat (a change in the second half of a beat counts for the
+ * next) over the bars set in Bars, from the rhythm's first step; then the loop plays them back, the chord sounding as
+ * if a key were held. A chord in effect stays until the next. */
+enum { PG_IDLE, PG_WAIT_REC, PG_REC, PG_WAIT_PLAY, PG_PLAY };
+static struct {
+    uint8_t beat, root, type;
+} pev[OM_PROG_MAX];
+static int pn, plen, pbeat;                      /* chords; the loop's beats; the beat now */
+static uint8_t pstate;
+volatile uint8_t om_prog_state, om_prog_n, om_prog_len, om_prog_beat, om_prog_auto;
+
+static void prog_publish(void)
+{
+    om_prog_state = pstate;
+    om_prog_n = (uint8_t)pn;
+    om_prog_len = (uint8_t)plen;
+    om_prog_beat = (uint8_t)pbeat;
+}
+static void gate_update(void)
+{
+    const int ng = gate_phys || prog_gate;
+    if (ng != gate) {
+        gate = ng;
+        lanes_gate(ng);
+    }
+}
+static int prog_beats(void) { return par[P_PBARS] * (RHY(rh)->len % 24 == 0 ? 3 : 4); }   /* 3 beats a bar in 3/4 */
+static void prog_add(int beat, int r, int t)
+{
+    int i;
+    for (i = 0; i < pn; i++)
+        if (pev[i].beat == beat)
+            break;
+    if (i == pn) {
+        if (pn >= OM_PROG_MAX)
+            return;
+        pn++;
+    }
+    pev[i].beat = (uint8_t)beat;
+    pev[i].root = (uint8_t)r;
+    pev[i].type = (uint8_t)t;
+}
+/* a chord is played while recording */
+static void prog_rec(int r, int t)
+{
+    if (pstate == PG_REC) {
+        int beat = pbeat + ((om_step & 3u) >= 2u);   /* (om_step: the step just played) */
+        prog_add(beat >= plen ? 0 : beat, r, t);
+        prog_publish();
+    }
+}
+/* the chord in effect at a beat, or (exact: only a chord that changes on it) */
+static void prog_play_beat(int exact)
+{
+    int i, best = -1;
+    for (i = 0; i < pn; i++) {
+        if (exact ? pev[i].beat == pbeat : pev[i].beat <= pbeat)
+            if (best < 0 || pev[i].beat > pev[best].beat)
+                best = i;
+    }
+    if (best < 0 && !exact && pn) {                 /* before the first: the last one carries over */
+        for (i = 0; i < pn; i++)
+            if (best < 0 || pev[i].beat > pev[best].beat)
+                best = i;
+    }
+    if (best >= 0) {
+        pend = 0;
+        chord_apply(pev[best].root, pev[best].type);
+    }
+}
+static void prog_play_on(void)
+{
+    pstate = PG_PLAY;
+    pbeat = 0;
+    prog_gate = 1;
+    gate_update();
+    prog_play_beat(0);
+    prog_publish();
+}
+static void prog_tick(void)
+{
+    switch (pstate) {
+    case PG_WAIT_REC:
+        if (step == 0) {
+            pn = 0;
+            plen = prog_beats();
+            pbeat = 0;
+            pstate = PG_REC;
+            if (gate_phys)
+                prog_add(0, root, type);
+        }
+        break;
+    case PG_REC:
+        if (++pbeat >= plen) {                       /* the loop is full: on to playing it */
+            if (pn) {
+                prog_play_on();
+                om_prog_auto = 1;
+            } else {
+                pstate = PG_IDLE;
+                om_prog_auto = 2;
+            }
+        }
+        break;
+    case PG_WAIT_PLAY:
+        if (step == 0)
+            prog_play_on();
+        break;
+    case PG_PLAY:
+        pbeat = (pbeat + 1) % plen;
+        prog_play_beat(1);
+        break;
+    default:
+        break;
+    }
+    prog_publish();
+}
+/* the rhythm stopped: a loop being recorded keeps what it has; a playing one waits for the next start */
+static void prog_stop(void)
+{
+    if (pstate == PG_REC) {
+        if (pn) {
+            pstate = PG_WAIT_PLAY;
+            om_prog_auto = 1;
+        } else {
+            pstate = PG_IDLE;
+            om_prog_auto = 2;
+        }
+    } else if (pstate == PG_PLAY) {
+        pstate = PG_WAIT_PLAY;
+    }
+    prog_gate = 0;
+    gate_update();
+    prog_publish();
+}
+static void prog_mode(int v)                         /* Chord loop was set */
+{
+    if (v == 0) {
+        pstate = PG_IDLE;
+        prog_gate = 0;
+        gate_update();
+    } else if (v == 1) {
+        pstate = PG_WAIT_REC;
+        prog_gate = 0;
+        gate_update();
+    } else if (pstate != PG_PLAY && pstate != PG_WAIT_PLAY) {
+        pstate = pn ? PG_WAIT_PLAY : PG_IDLE;
+    }
+    prog_publish();
+}
+void om_prog_load(const uint8_t ev[][3], int n, int len)
+{
+    int i;
+    pn = n < 0 ? 0 : n > OM_PROG_MAX ? OM_PROG_MAX : n;
+    plen = len < 1 ? 0 : len > OM_PROG_MAX ? OM_PROG_MAX : len;
+    for (i = 0; i < pn; i++) {
+        pev[i].beat = ev[i][0];
+        pev[i].root = (uint8_t)(ev[i][1] % 12);
+        pev[i].type = ev[i][2];
+    }
+    prog_publish();
+}
+int om_prog_get(uint8_t ev[][3], int *len)
+{
+    int i;
+    for (i = 0; i < pn; i++) {
+        ev[i][0] = pev[i].beat;
+        ev[i][1] = pev[i].root;
+        ev[i][2] = pev[i].type;
+    }
+    *len = plen;
+    return pn;
+}
+
 static void play_start(int from_top)
 {
     if (from_top) {
@@ -907,16 +1273,25 @@ static void play_start(int from_top)
         om_steps = RHY(rh)->len;
         step = 0;
         pulse = 0;
+        loopn = 0;
     }
     pulse_left = 0.0f;
     om_playing = 1;
     if (!om_ext)
         midi(from_top ? 0xFA : 0xFB, 0, 0);
+    if (gate)
+        lanes_resync();                          /* a lane that goes by pattern lets go of what was held by hand */
 }
 
 static void play_stop(void)
 {
     om_playing = 0;
+    strums_flush();
+    prog_stop();
+    if (pend) {                                  /* a waiting chord is the chord now */
+        pend = 0;
+        chord_apply(pend_root, pend_type);
+    }
     if (!om_ext)
         midi(0xFC, 0, 0);
     if (!gate) {
@@ -938,24 +1313,36 @@ static void drain(void)
                 apply(a, b);
             break;
         case C_CHORD:
-            root = a % 12;
-            type = b < CH_NTYPES ? b : 0;
-            retune();
+            prog_rec(a % 12, b);
+            if (par[P_CHANGE] && om_playing && gate) {     /* while a chord sounds in time: the next beat or bar */
+                pend = 1;
+                pend_root = a;
+                pend_type = b;
+            } else {
+                pend = 0;
+                chord_apply(a, b);
+            }
             break;
         case C_GATE:
-            gate = a;
-            if (!(om_playing && par[P_ABC])) {    /* by hand: the chord sounds while the pad is down */
-                chord_cmd(a ? 'T' : 'R');
-                bass_kind = 0;
-                bass_cmd(a ? 'T' : 'R', 'R');
-            } else if (!a) {
-                chord_cmd('R');
-                bass_cmd('R', 'R');
+            gate_phys = a;
+            if (!a && pend) {                              /* let go: a waiting chord is the chord now */
+                pend = 0;
+                chord_apply(pend_root, pend_type);
+            }
+            if (prog_gate) {                               /* the loop holds the chord: keys only change it */
+                gate_update();
+            } else {
+                gate = a;
+                lanes_gate(a);
             }
             break;
         case C_STRUM:
             if (a < OM_NSTR)
-                strum(a);
+                strum_q(a);
+            break;
+        case C_DRUM:
+            if (a >= 0 && a < OM_NDRUM)
+                drum_hit(a);
             break;
         case C_PLAY:
             if (a && !om_playing)
@@ -1244,15 +1631,15 @@ static void render_drums(uint32_t n)
 {
     int i;
     uint32_t j;
-    const float g = rvol * (1.0f / 32768.0f) * 0.7071f;
     for (i = 0; i < OM_NDRUM; i++) {
         drum_t *d = &drum[i];
         const int16_t *w = OM_DRUM[i];
+        const float g = rvol * (1.0f / 32768.0f) * 0.7071f * dgain[i];
         uint32_t len = OM_DRUM_LEN[i];
         if (!d->on)
             continue;
         if (d->syn) {
-            sv_run(d, n, rvol * 0.7071f);
+            sv_run(d, n, rvol * 0.7071f * dgain[i]);
         } else if (dtune == 1.0f && sdec == 1.0f) {            /* the OM-84's sample, as it is */
             for (j = 0; j < n; j++) {
                 float o;
@@ -1364,10 +1751,12 @@ void om_render(int32_t *out, uint32_t n, uint32_t gain_q12)
         om_ext = 0;
     while (n) {
         uint32_t k = n > BLK ? BLK : n;
+        if (qn)
+            strums_due(&k);
         if (om_playing && !om_ext) {
             if (pulse_left <= 0.0f) {
                 clock_pulse();
-                pulse_left += step_len * (1.0f / 6.0f);
+                pulse_left += step_len * swing_mul[om_step & 1u] * (1.0f / 6.0f);   /* (om_step: the step just played) */
             }
             if ((float)k > pulse_left)
                 k = (uint32_t)pulse_left + 1u;
@@ -1376,6 +1765,7 @@ void om_render(int32_t *out, uint32_t n, uint32_t gain_q12)
             pulse_left -= (float)k;
         }
         render_chunk(out, k, gain);
+        clk += k;
         out += 2 * k;
         n -= k;
     }

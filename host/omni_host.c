@@ -20,7 +20,7 @@
  *   leds                         print the lit buttons and keys
  *   expect WHAT VALUE            check state: exit 1 on mismatch; VALUE "<N" / ">N" is a bound
  *   reboot                       re-run boot from the simulated flash (persistence test)
- *   legacy 1|2|3|4               put a project as format 1 / 2 / 3 / 4 saved it into the flash (then: reboot, expect)
+ *   legacy 1|2|3|4|5|6           put a project as format 1 / 2 / 3 / 4 / 5 / 6 saved it into the flash (then: reboot, expect)
  *   listen                       a screen reader starts listening (HELLO, again every 2 s): each SAY is printed
  *                                ("said: ..."; "said!:" cuts off what was being said)
  *   where                        the reader asks for everything on the screen
@@ -397,6 +397,16 @@ static int expect(const char *what, const char *val)
         got = ui.view;
     else if (!strcmp(what, "kit"))
         got = proj.kit;
+    else if (!strncmp(what, "udrum", 5))           /* udrumN: step N of the pattern being edited's drums */
+        got = om_user(ui.upat)->drum[atoi(what + 5) & 31];
+    else if (!strcmp(what, "ulen"))                /* the pattern being edited: its steps */
+        got = om_user(ui.upat)->len;
+    else if (!strcmp(what, "progn"))               /* the chord loop: chords held, state, length in beats */
+        got = om_prog_n;
+    else if (!strcmp(what, "progstate"))
+        got = om_prog_state;
+    else if (!strcmp(what, "proglen"))
+        got = om_prog_len;
     else if (!strcmp(what, "root"))
         got = ui.root;
     else if (!strcmp(what, "type"))
@@ -590,7 +600,7 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "legacy")) {          /* flash holds a project as format 1, 2 or 3 saved it (migration test) */
             uint8_t o[256];
             uint32_t fmt = (uint32_t)atoi(a), magic = PROJ_MAGIC;
-            int i, n = fmt == 4u ? 28 : fmt == 3u ? 24 : 16, at;
+            int i, n = fmt == 6u ? 45 : fmt == 5u ? 35 : fmt == 4u ? 28 : fmt == 3u ? 24 : 16, at;
             int16_t par[P_NPARAMS];
             memset(o, 0, sizeof o);
             for (i = 0; i < n; i++)
@@ -603,6 +613,10 @@ int main(int argc, char **argv)
                 par[P_CUTOFF] = 70;                      /* format 3: a synth parameter it already had */
             if (n > P_KATK)
                 par[P_KATK] = 33;                        /* format 4: one of the keys' own */
+            if (n > P_DSD)
+                par[P_DSD] = 3;                          /* format 5: a drum sound (the clap) */
+            if (n > P_SWING)
+                par[P_SWING] = 20;                       /* format 6: swing */
             memcpy(o, &magic, 4);
             memcpy(o + 4, &fmt, 4);
             for (i = 0; i < n; i++)

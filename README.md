@@ -65,6 +65,35 @@ or press FX again to step through the four sound pages.
   firmware. On the OM-84's samples tuning changes the speed (so the length too), and Drum decay can only shorten them.
   The rhythms are unchanged: they play whichever sounds are chosen, and a new sound is sent as its own General MIDI
   note (a clap as 39, a cowbell as 56, and so on).
+- Three more rhythm pages follow Perc as you keep pressing **SEQ** (it wraps back to Rhythm).
+  **Mix** sets each drum's level (Kick, Snare, Hat, and Perc for both percussion slots).
+  **Parts** mixes and matches: Rhythm is the drums, Chord from and Bass from take the chord and bass parts from any
+  other rhythm (Same follows the drums), and Auto bass turns the parts on or off as before. A part from a shorter
+  rhythm repeats, and from a longer one is cut, to fit the drums' loop.
+  **Lanes** unlatches the chord and bass from the pattern: Chord part and Bass part are Pattern (the rhythm's own),
+  Hold (sounds as long as you hold the chord, like with Auto bass off) or Off. Change says when a new chord takes
+  effect while the rhythm plays: Now, on the next beat, or on the next bar. Swing delays every second step, up to a
+  triplet shuffle (2 : 1). With Auto bass off both parts are Hold, as on the OM-84.
+- **HOME** pressed again steps through two more playing pages, and wraps back to Play.
+  **Plate** is about the strum keys. Scale makes them play a scale instead of the chord's notes (Major, Minor, Maj pent,
+  Min pent, Blues, Dorian, Mixo), rising from the key's note across the 16 keys. Key says which note that is: Chord
+  follows the chord you play (so the chord buttons change the key), or fix it to C to B to solo over changing chords.
+  **Tap OCT- and OCT+ together** to switch the scale off (back to the chord's notes) and on again, at the scale you had.
+  Quantize holds a strum until the next 1/16, 1/8 or 1/4 note while the rhythm plays (not when it is stopped); the
+  strings of one strum keep their spacing, so a glissando stays a glissando. It can only delay, never play early, so
+  a strum just after the beat waits for the next one. Octave is the same as on the Chords page.
+  **Loop** is a chord loop. Set Bars (1 to 8), then Chord loop to Rec: when the rhythm next starts its pattern over, it
+  records the chords you play, each landing on the nearest beat (the second half of a beat counts for the next). When
+  the bars are full it plays them back by itself, with no key held (the rhythm's chord and bass parts follow), and the
+  knob moves to Play. Rec again to record over it; Off stops it. Stopping the rhythm leaves it waiting to start again
+  from the top. Fill, on this page too, ends every 2nd, 4th or 8th loop of the rhythm with a snare roll.
+- The step editor is the page after Lanes (**SEQ** pressed seven times). The rhythm list ends with two patterns of
+  your own, User 1 and User 2, which hold drums only (play their chord and bass from another rhythm on the Parts page).
+  On the editor, **Pattern** picks which (and plays it), **Drum** picks the row (Kick, Perc 1, Hat, Perc 2, Snare),
+  **Steps** shows the first or second 16, and the 16 string keys turn that drum on or off at that step (turning one on
+  plays the drum). **Copy from** starts the pattern as a copy of any rhythm's drums. **ENV** tapped here cycles its
+  length (16, 24 or 32 steps) and **LFO** clears it. SAVE keeps them with the project, and the chord loop too.
+- The Keys page (**FX**, pressed four times)
 - The Keys page (**FX**, pressed four times) shapes the strum plate alone, leaving the chord and bass as they are:
   Key cutoff and Key reso (a low-pass for the strings), Key attack (how slowly they swell in) and Key vib (vibrato
   added to the strings). These add to the Synth and Voices pages' settings.

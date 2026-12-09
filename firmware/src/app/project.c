@@ -22,11 +22,15 @@ void project_defaults(void)
         proj.pad_type[i] = PAD_TYPE[i];
     }
     proj.leds = 1;
+    proj.user_len[0] = proj.user_len[1] = 32;
 }
 
 /* an older project is the same, but its parameter list was shorter: sixteen in formats 1 and 2, twenty-four in 3,
- * twenty-eight in 4. */
-static int proj_npar(uint32_t format) { return format == 4u ? 28 : format == 3u ? 24 : 16; }
+ * twenty-eight in 4, thirty-five in 5, forty-five in 6. */
+static int proj_npar(uint32_t format)
+{
+    return format == 6u ? 45 : format == 5u ? 35 : format == 4u ? 28 : format == 3u ? 24 : 16;
+}
 
 static int project_valid(void)
 {
@@ -45,6 +49,20 @@ static int project_valid(void)
         proj.strings = 0;
     if (proj.kit >= OM_NKITS)
         proj.kit = 0;
+    for (i = 0; i < OM_NUSER; i++) {
+        int s;
+        if (proj.user_len[i] != 16u && proj.user_len[i] != 24u && proj.user_len[i] != 32u)
+            proj.user_len[i] = 32;
+        for (s = 0; s < 32; s++)
+            proj.user_drum[i][s] &= 0x1Fu;
+    }
+    if (proj.prog_n > OM_PROG_MAX || proj.prog_len > OM_PROG_MAX) {
+        proj.prog_n = proj.prog_len = 0;
+    } else {
+        for (i = 0; i < proj.prog_n; i++)
+            if (proj.prog[i][0] >= OM_PROG_MAX || proj.prog[i][1] > 11u || proj.prog[i][2] >= CH_NTYPES)
+                proj.prog_n = proj.prog_len = 0;
+    }
     return 1;
 }
 
@@ -104,12 +122,36 @@ int project_load(void)
     return -1;
 }
 
-int project_save(void) { return plat_store_save(OBJ_PROJ, &proj, sizeof proj); }
+static void project_pull(void);
+int project_save(void)
+{
+    project_pull();
+    return plat_store_save(OBJ_PROJ, &proj, sizeof proj);
+}
 
 void project_apply(void)
 {
     int i;
+    for (i = 0; i < OM_NUSER; i++) {                   /* the user's drum patterns, and the chord loop, into the engine: */
+        om_user(i)->len = proj.user_len[i];            /* before the parameters, so a Chord loop saved as Play finds its */
+        memcpy(om_user(i)->drum, proj.user_drum[i], 32);   /* chords */
+    }
+    om_prog_load((const uint8_t(*)[3])proj.prog, proj.prog_n, proj.prog_len);
     for (i = 0; i < P_NPARAMS; i++)
         om_set(i, proj.par[i]);
     om_strings(proj.strings);
+}
+/* what the engine holds (the patterns being edited, the chords recorded) goes into the project, to be saved */
+static void project_pull(void)
+{
+    int i;
+    for (i = 0; i < OM_NUSER; i++) {
+        proj.user_len[i] = om_user(i)->len;
+        memcpy(proj.user_drum[i], om_user(i)->drum, 32);
+    }
+    {
+        int len = 0;
+        proj.prog_n = (uint8_t)om_prog_get(proj.prog, &len);
+        proj.prog_len = (uint8_t)len;
+    }
 }

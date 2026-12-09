@@ -10,7 +10,9 @@
 #define OM_VERSION "DEV"
 #endif
 #define PROJ_MAGIC 0x494E4D4Fu           /* "OMNI" */
-#define PROJ_FORMAT 5u                   /* 5: the drum sounds; 4: the keys' own parameters; 3: the synth parameters;
+#define PROJ_FORMAT 7u                   /* 7: scale, quantize, chord loop, the user's drum patterns; 6: the rhythm's
+                                          * parts, swing, drum levels; 5: the drum sounds; 4: the keys'
+                                          * own parameters; 3: the synth parameters;
                                           * 2: Lo-fi's slot became Chord rev; an older format loads (project_load
                                           * migrates it) */
 #define OM_NKITS 6                       /* drum kits (ui.c) */
@@ -28,6 +30,10 @@ typedef struct {
     uint8_t kit;                         /* the drum kit last chosen on the Kit page (0 OM-84): the five drum sounds
                                           * can be changed one by one after, which shows as Custom */
     uint8_t rsv[11];                     /* room to grow: an older, shorter project loads (zeros here) */
+    uint8_t user_len[OM_NUSER];          /* the user's drum patterns (rhythms 26 and 27): steps (16, 24, 32), */
+    uint8_t user_drum[OM_NUSER][32];     /* and the drums of each step (bit: BD CL HH RD SD) */
+    uint8_t prog_n, prog_len;            /* the chord loop: its chords, and its length in beats */
+    uint8_t prog[OM_PROG_MAX][3];        /* ... each as beat, root, type */
 } project_t;
 
 extern project_t proj;

@@ -48,6 +48,20 @@ enum {
      * then all of them together: tuning in semitones, and decay (50 = as designed) */
     P_DBD, P_DCL, P_DHH, P_DRD, P_DSD,
     P_DTUNE, P_DDECAY,
+    /* the rhythm's parts: what the chord and the bass do (0 Pattern: the rhythm's own part, 1 Hold: sustained while a
+     * chord is held, 2 Off) and which rhythm they take their part from (0: the drums' own, else rhythm n-1), when a
+     * chord change lands while the rhythm plays (0 now, 1 on the beat, 2 on the bar), the swing, and each drum's
+     * level. With Auto bass off both parts are Hold, as before. */
+    P_CMODE, P_BMODE, P_CFROM, P_BFROM, P_CHANGE, P_SWING,
+    P_DLK, P_DLS, P_DLH, P_DLP,
+    /* the strum plate: a scale to play instead of the chord's notes (0 Chord, then 7 scales) in a key (0: the chord's
+     * root, else C..B), and whether a strum waits for the next 1/16, 1/8 or 1/4 note while the rhythm plays */
+    P_SCALE, P_SKEY, P_QUANT,
+    /* the chord loop: 0 Off, 1 Rec (records the chords you play over the next loop, then plays them back), 2 Play; and
+     * how many bars it is (1..8) */
+    P_PROG, P_PBARS,
+    /* every 2nd, 4th or 8th loop of the rhythm ends in a snare roll (0 Off) */
+    P_FILL,
     P_NPARAMS
 };
 typedef struct {
@@ -66,7 +80,16 @@ typedef struct {
     uint8_t drum[32];
 } om_rhythm_t;
 const om_rhythm_t *om_rhythm(int i);
-#define OM_NRHY_ALL 26                         /* Chordian's ten (om_data.h) and FoMni's sixteen (om_extra.h) */
+om_rhythm_t *om_user(int slot);                /* a user rhythm (drums only: 16, 24 or 32 steps), to edit in place */
+void om_drum(int slot);                        /* sound a drum (the step editor's audition) */
+void om_prog_load(const uint8_t ev[][3], int n, int len);   /* the chord loop's chords: beat, root, type; its beats */
+int om_prog_get(uint8_t ev[][3], int *len);    /* ... and back: how many chords */
+#define OM_PROG_MAX 32
+/* the chord loop: its state (0 idle, 1 waiting to record, 2 recording, 3 waiting to play, 4 playing), its chords, its
+ * length and position in beats, and a request to the UI to set Chord loop to Play (1) / Off (2) when it ends itself */
+extern volatile uint8_t om_prog_state, om_prog_n, om_prog_len, om_prog_beat, om_prog_auto;
+#define OM_NRHY_ALL 28                         /* Chordian's ten (om_data.h), FoMni's sixteen (om_extra.h), two user's */
+#define OM_NUSER 2
 #define OM_NHTONE 8                            /* wave choices: Harp Sine Tri Saw Square Pipe Glass Reed */
 #define OM_NCTONE 8                            /*  Organ Sine Tri Saw Square Flute Reed Brass */
 #define OM_NDSOUND_BD 4                        /* drum sound choices per slot, the OM-84's own first */

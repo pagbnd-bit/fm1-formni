@@ -2,31 +2,31 @@
 # (parameter numbers: omni.h P_*: 2 Sustain, 4 Rhythm, 16 Cutoff, 17 Reso, 18 Attack, 19 Release, 20 Vibrato,
 #  21 Harp tone, 22 Chord tone, 23 Bass tone, 24 Key cutoff, 25 Key reso, 26 Key attack, 27 Key vib,
 #  28 Kick, 29 Perc 1, 30 Hat, 31 Perc 2, 32 Snare, 33 Drum tune, 34 Drum decay;
-#  views: 0 Play, 1 Rhythm, 2 Kit, 3 Perc, 4 Sound, 5 Synth, 6 Voices, 7 Keys, 8 Chords, 9 Setup)
+#  views: 0 Play, 1 Rhythm, 2 Kit, 3 Perc, 4 Mix, 5 Parts, 6 Lanes, 7 Sound, 8 Synth, 9 Voices, 10 Keys, 11 Chords, 12 Setup)
 wait 100
 expect view 0
 # FX steps Sound, Synth, Voices, Keys, and back to Sound; EDIT steps through every page
 tap FX
-expect view 4
+expect view 7
 tap FX
-expect view 5
+expect view 8
 shot synth.png
 tap FX
-expect view 6
+expect view 9
 shot voices.png
 tap FX
-expect view 7
+expect view 10
 shot keys.png
 tap FX
-expect view 4
-tap EDIT
-expect view 5
-tap EDIT
-expect view 6
-tap EDIT
 expect view 7
 tap EDIT
 expect view 8
+tap EDIT
+expect view 9
+tap EDIT
+expect view 10
+tap EDIT
+expect view 11
 tap HOME
 expect view 0
 # the defaults are the OM-84's own: filter open, no vibrato, its waves, Release 50
@@ -45,7 +45,7 @@ expect par27 0
 # the Synth page's knobs
 tap FX
 tap FX
-expect view 5
+expect view 8
 spin K1 -40
 expect par16 60
 spin K2 30
@@ -58,7 +58,7 @@ wait 150
 shot synth_set.png
 # the Voices page's knobs, and their limits
 tap FX
-expect view 6
+expect view 9
 spin K1 3
 expect par21 3
 spin K2 6
@@ -77,7 +77,7 @@ wait 150
 shot voices_set.png
 # the Keys page: the harp alone
 tap FX
-expect view 7
+expect view 10
 spin K1 -50
 expect par24 50
 spin K2 25
@@ -88,16 +88,16 @@ spin K4 30
 expect par27 30
 wait 150
 shot keys_set.png
-# the rhythms: the list is longer (twenty-six)
+# the rhythms: the list is longer (twenty-eight, the last two the user's)
 tap SEQ
 expect view 1
 spin K1 40
-expect par4 25
+expect par4 27
 wait 150
 shot rhythm_house.png
 spin K1 -30
 expect par4 0
-# the drum pages: SEQ steps Rhythm, Kit, Perc, and back
+# the rhythm pages: SEQ steps Rhythm, Kit, Perc, Mix, Parts, Lanes, Edit, and back
 tap HOME
 tap SEQ
 expect view 1
@@ -109,6 +109,14 @@ tap SEQ
 expect view 3
 shot perc.png
 tap SEQ
+expect view 4
+tap SEQ
+expect view 5
+tap SEQ
+expect view 6
+tap SEQ
+expect view 15
+tap SEQ
 expect view 1
 tap EDIT
 expect view 2
@@ -116,6 +124,12 @@ tap EDIT
 expect view 3
 tap EDIT
 expect view 4
+tap EDIT
+expect view 5
+tap EDIT
+expect view 6
+tap EDIT
+expect view 7
 # the defaults: every slot plays the OM-84's own sample, untuned, decay as it is
 expect par28 0
 expect par29 0
@@ -215,15 +229,324 @@ spin K3 12
 spin K4 -50
 expect par33 0
 expect par34 50
+tap HOME
 tap SEQ
+expect view 1
 spin K1 -40
 expect par4 0
 tap HOME
+# the pages past Perc: Mix (each drum's level), Parts (where the drums, chord and bass come from), Lanes (what the chord
+# and bass do, when a chord change lands, swing)  (35 Chord part, 36 Bass part, 37 Chord from, 38 Bass from, 39 Change,
+# 40 Swing, 41 Kick vol, 42 Snare vol, 43 Hat vol, 44 Perc vol)
+tap HOME
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+expect view 4
+expect par35 0
+expect par36 0
+expect par37 0
+expect par38 0
+expect par39 0
+expect par40 0
+expect par41 100
+expect par42 100
+expect par43 100
+expect par44 100
+spin K1 -30
+expect par41 70
+spin K2 -150
+expect par42 0
+spin K3 -5
+expect par43 95
+spin K4 -60
+expect par44 40
+wait 150
+shot mix.png
+tap SEQ
+expect view 5
+spin K2 3
+expect par37 3
+spin K3 30
+expect par38 28
+spin K3 -40
+expect par38 0
+spin K2 99
+expect par37 28
+spin K4 -1
+expect par7 0
+spin K4 1
+expect par7 1
+wait 150
+shot parts.png
+tap SEQ
+expect view 6
+spin K1 1
+expect par35 1
+spin K2 2
+expect par36 2
+spin K3 2
+expect par39 2
+spin K4 40
+expect par40 40
+spin K1 5
+expect par35 2
+spin K3 5
+expect par39 2
+wait 150
+shot lanes.png
+tap SEQ
+expect view 15
+tap SEQ
+expect view 1
+# saved with the project
+tap SAVE
+reboot
+wait 100
+expect par35 2
+expect par36 2
+expect par37 28
+expect par38 0
+expect par39 2
+expect par40 40
+expect par41 70
+expect par42 0
+expect par43 95
+expect par44 40
+# back to the defaults for what follows
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+expect view 6
+spin K1 -9
+spin K2 -9
+spin K3 -9
+spin K4 -90
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+expect view 4
+spin K1 99
+spin K2 99
+spin K3 99
+spin K4 99
+tap SEQ
+spin K2 -99
+expect par37 0
+expect par38 0
+tap HOME
+expect par35 0
+expect par36 0
+expect par39 0
+expect par40 0
+expect par41 100
+expect par44 100
+# HOME again steps Play, Plate, Loop (views 13 and 14)  (45 Scale, 46 Key, 47 Quantize, 48 Chord loop, 49 Bars, 50 Fill)
+tap SEL
+tap HOME
+expect view 0
+tap HOME
+expect view 13
+expect par45 0
+expect par46 0
+expect par47 0
+spin K1 3
+expect par45 3
+spin K2 10
+expect par46 10
+spin K3 2
+expect par47 2
+spin K4 1
+wait 150
+shot plate.png
+spin K1 9
+expect par45 7
+spin K3 9
+expect par47 3
+tap HOME
+expect view 14
+expect par48 0
+expect par49 8
+spin K2 -7
+expect par49 1
+spin K2 -9
+expect par49 1
+spin K3 2
+expect par50 2
+spin K3 9
+expect par50 3
+spin K3 -9
+expect par50 0
+wait 150
+shot loop.png
+tap HOME
+expect view 0
+# the two OCT buttons tapped together switch the scale off and on again, and neither steps the octave
+expect par13 1
+press OCT-
+press OCT+
+release OCT-
+release OCT+
+expect par45 0
+expect par13 1
+press OCT-
+press OCT+
+release OCT+
+release OCT-
+expect par45 7
+expect par13 1
+tap OCT-
+expect par13 0
+tap OCT+
+expect par13 1
+# put them back
+tap HOME
+spin K1 -9
+spin K2 -99
+spin K3 -9
+spin K4 -1
+tap HOME
+spin K2 7
+tap HOME
+expect view 0
+# the step editor (SEQ, pressed seven times): the white keys toggle steps of the chosen drum
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+expect view 15
+wait 150
+shot edit.png
+spin K1 1
+expect par4 27
+spin K1 -1
+expect par4 26
+expect ulen 32
+expect udrum0 0
+key w0 down
+key w0 up
+key w3 down
+key w3 up
+expect udrum0 1
+expect udrum3 1
+spin K2 4
+key w3 down
+key w3 up
+expect udrum3 17
+spin K3 1
+key w0 down
+key w0 up
+expect udrum16 16
+expect udrum0 1
+spin K3 -1
+key w0 down
+key w0 up
+expect udrum0 17
+key w0 down
+key w0 up
+expect udrum0 1
+tap ENV
+expect ulen 16
+tap ENV
+expect ulen 24
+tap ENV
+expect ulen 32
+tap ENV
+expect ulen 16
+key w5 down
+key w5 up
+expect udrum5 16
+spin K3 1
+key w9 down
+key w9 up
+expect udrum25 0
+spin K3 -1
+tap LFO
+expect udrum3 0
+expect udrum5 0
+expect ulen 16
+spin K4 17
+wait 150
+shot edit_copied.png
+expect ulen 32
+expect udrum0 1
+spin K1 1
+expect par4 27
+expect udrum0 0
+spin K1 -1
+expect par4 26
+expect udrum0 1
+# saved with the project
+spin K2 -9
+key w1 down
+key w1 up
+key w6 down
+key w6 up
+expect udrum1 1
+expect udrum6 9
+tap SAVE
+reboot
+wait 100
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+expect view 15
+spin K1 1
+spin K1 -1
+expect udrum1 1
+expect udrum6 9
+expect ulen 32
+# the chord loop, recorded through the keys: Loop page (HOME twice), one bar, Chord loop Rec, then the rhythm; a chord on
+# beat 0 and another on beat 2; the loop ends by itself and the knob goes to Play
+tap HOME
+tap HOME
+tap HOME
+expect view 14
+spin K2 -7
+expect par49 1
+spin K1 1
+expect par48 1
+tap HOME
+expect view 0
+tap PLAY
+wait 200
+key b1 down
+wait 700
+key b1 up
+key b6 down
+wait 500
+key b6 up
+wait 2000
+expect progn 2
+expect proglen 4
+expect progstate 4
+expect par48 2
+tap PLAY
+wait 300
+tap SAVE
+reboot
+wait 100
+expect progn 2
+expect proglen 4
+expect par48 2
 # what the new settings sound like holds together: a chord and a strum with each tone, the filter, attack, vibrato
 tap FX
 tap FX
 tap FX
-expect view 6
+expect view 9
 wav tones.wav
 key b1 down
 strum 0 15 20
@@ -294,6 +617,38 @@ expect par20 0
 expect par21 0
 expect par22 0
 expect par23 0
+# a format 6 project (before scale, quantize, the chord loop and the user's patterns): its settings stay, the new ones
+# take their defaults
+legacy 6
+reboot
+wait 100
+expect par0 33
+expect par26 33
+expect par32 3
+expect par40 20
+expect par45 0
+expect par47 0
+expect par48 0
+expect par49 8
+expect par50 0
+expect progn 0
+expect padroot4 9
+expect strings 1
+# a format 5 project (before the parts, swing and drum levels): its settings stay, the new ones take their defaults
+legacy 5
+reboot
+wait 100
+expect par0 33
+expect par26 33
+expect par32 3
+expect par35 0
+expect par36 0
+expect par39 0
+expect par40 0
+expect par41 100
+expect par44 100
+expect padroot4 9
+expect strings 1
 # a format 4 project (before the drum sounds): its settings stay, the drum sounds take their defaults
 legacy 4
 reboot

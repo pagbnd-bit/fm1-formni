@@ -9,12 +9,37 @@
 
 static int bad, midi_n, str_on = -1, str_off = -1;   /* the strings' (channel 1) last note on and off */
 static uint8_t str_offs[128];                           /* the strings' notes turned off */
+static long t_now;                                      /* samples rendered so far, for the lane tests below */
+static int n_chord, n_chord_off, n_bass, n_bass_off, n_hits, n_hat, n_snare;   /* chord / bass note-ons, offs, drum hits */
+static long hat_t[128];                                 /* when the closed hat sounded */
+static long str_t[64];                                  /* when each string note began, and which */
+static int str_k[64], n_str;
 void om_midi_out(uint32_t st, uint32_t d1, uint32_t d2)
 {
-    if (st == 0x90 && d2)
+    if (st == 0x90 && d2) {
         str_on = (int)d1;
+        if (n_str < 64) {
+            str_t[n_str] = t_now;
+            str_k[n_str++] = (int)d1;
+        }
+    }
     else if (st == 0x80)
         str_offs[str_off = (int)d1 & 127] = 1;
+    else if (st == 0x91 && d2)
+        n_chord++;
+    else if (st == 0x81)
+        n_chord_off++;
+    else if (st == 0x92 && d2)
+        n_bass++;
+    else if (st == 0x82)
+        n_bass_off++;
+    else if (st == 0x99) {
+        n_hits++;
+        if (d1 == 42 && n_hat < 128)
+            hat_t[n_hat++] = t_now;
+        if (d1 == 38)
+            n_snare++;
+    }
     midi_n++;
 }
 
@@ -40,6 +65,73 @@ static void run(int blocks)
                 peak = fabsf(x);
         }
     }
+}
+
+
+/* ---- the rhythm's parts (Chord part, Bass part, Chord from, Bass from, Change, Swing, the drum levels) */
+#define TEMPO 200
+static void reset_counts(void) { n_chord = n_chord_off = n_bass = n_bass_off = n_hits = n_hat = n_str = n_snare = 0; }
+static void render64(long samples)
+{
+    while (samples > 0) {
+        const int k = samples < 64 ? (int)samples : 64;
+        om_render(buf, (uint32_t)k, 4096);
+        t_now += k;
+        samples -= k;
+    }
+}
+static long step_samples(void) { return (long)(44100.0f * 60.0f / ((float)TEMPO * 4.0f)); }
+/* how many T / O commands a part holds when played against drums of length dlen (it is cut or repeated to fit) */
+static int starts(const char *part, int plen, int dlen)
+{
+    int k, n = 0;
+    for (k = 0; k < dlen; k++)
+        n += part[k % plen] == 'T' || part[k % plen] == 'O';
+    return n;
+}
+static int drum_hits(const om_rhythm_t *r)
+{
+    int k, b, n = 0;
+    for (k = 0; k < r->len; k++)
+        for (b = 0; b < 5; b++)
+            n += r->drum[k] >> b & 1;
+    return n;
+}
+/* a fresh start with the rhythm r, tempo TEMPO, nothing else changed */
+static void fresh(int r)
+{
+    om_play(0);                       /* the last case may still be playing (and a rhythm change waits for the bar) */
+    om_gate(0);
+    om_panic();
+    render64(256);
+    om_init();
+    om_set(P_TEMPO, TEMPO);
+    om_set(P_RHYTHM, r);
+    render64(64);
+}
+/* play `loops` loops of the drums' rhythm with a chord held (the rhythm first, then the chord, as a player would) */
+static void play_loops(int r, int loops)
+{
+    reset_counts();
+    om_chord(0, CH_MAJ);
+    om_play(1);
+    om_gate(1);
+    render64((long)loops * om_rhythm(r)->len * step_samples() - step_samples() / 2);
+}
+static float render_rms(long samples)
+{
+    double e = 0.0;
+    long k, n = 0;
+    for (k = 0; k < samples; k += 64) {
+        int i;
+        om_render(buf, 64, 4096);
+        for (i = 0; i < 64; i++) {
+            const float x = (float)buf[2 * i] / 8388608.0f;
+            e += (double)(x * x);
+            n++;
+        }
+    }
+    return (float)sqrt(e / (double)n);
 }
 
 int main(void)
@@ -321,6 +413,433 @@ int main(void)
         check("chord tones: every tone is within 4 dB of the OM's chord", ok_level);
         check("chord tones: every tone is a different sound from it", ok_diff);
         check("chord tones: every tone sounds", ok_alive);
+    }
+
+    /* the parts: chord and bass each Pattern, Hold or Off, each from its own rhythm; chord changes on the beat or bar */
+    {
+        enum { DRUMS = 11 /* Reggae */, BOSSA = 10, HOUSE = 16, BALLAD = 14, FUNK = 12 };
+        const om_rhythm_t *rg = om_rhythm(DRUMS), *bo = om_rhythm(BOSSA), *ho = om_rhythm(HOUSE), *ba = om_rhythm(BALLAD);
+        const int chord_own = 3 * 2 * starts(rg->chord, rg->len, rg->len), bass_own = 2 * starts(rg->bass, rg->len, rg->len),
+                  hits_own = 2 * drum_hits(rg);
+        uint8_t h0[OM_NSTR], h1[OM_NSTR], cc[OM_NCHORD], bs;
+        float full;
+        int i, ok;
+
+        fresh(DRUMS);
+        play_loops(DRUMS, 2);
+        check("parts: Pattern plays the rhythm's own chord", n_chord == chord_own && chord_own > 0);
+        check("parts: Pattern plays the rhythm's own bass", n_bass == bass_own && bass_own > 0);
+        check("parts: the drums are the rhythm's own", n_hits == hits_own);
+
+        fresh(DRUMS);
+        om_set(P_CMODE, 1);
+        render64(64);
+        play_loops(DRUMS, 2);
+        check("parts: chord Hold sounds the chord once and holds it", n_chord == 3 && n_chord_off == 0);
+        check("parts: chord Hold leaves the bass and drums to the pattern", n_bass == bass_own && n_hits == hits_own);
+        om_gate(0);
+        render64(22050);                                                 /* (a chord fades over about 0.2 s) */
+        check("parts: chord Hold lets go when the chord does", n_chord_off == 3);
+
+        fresh(DRUMS);
+        om_set(P_CMODE, 2);
+        render64(64);
+        play_loops(DRUMS, 2);
+        check("parts: chord Off is silent, the bass and drums go on", n_chord == 0 && n_bass == bass_own && n_hits == hits_own);
+
+        fresh(DRUMS);
+        om_set(P_BMODE, 1);
+        render64(64);
+        play_loops(DRUMS, 2);
+        check("parts: bass Hold sounds the bass once, the chord goes by pattern", n_bass == 1 && n_chord == chord_own);
+
+        fresh(DRUMS);
+        om_set(P_BMODE, 2);
+        render64(64);
+        play_loops(DRUMS, 2);
+        check("parts: bass Off is silent, the chord goes by pattern", n_bass == 0 && n_chord == chord_own);
+
+        fresh(DRUMS);
+        om_set(P_CFROM, BOSSA + 1);
+        render64(64);
+        play_loops(DRUMS, 2);
+        check("parts: Chord from Bossa plays Bossa's chord", n_chord == 3 * 2 * starts(bo->chord, bo->len, rg->len));
+        check("parts: ... over Reggae's own bass and drums", n_bass == bass_own && n_hits == hits_own);
+
+        fresh(DRUMS);
+        om_set(P_BFROM, HOUSE + 1);
+        render64(64);
+        play_loops(DRUMS, 2);
+        check("parts: Bass from House plays House's bass", n_bass == 2 * starts(ho->bass, ho->len, rg->len));
+        check("parts: ... under Reggae's own chord and drums", n_chord == chord_own && n_hits == hits_own);
+
+        fresh(DRUMS);
+        om_set(P_CFROM, BALLAD + 1);       /* 24 steps against 32: repeated to fit, the drums' loop sets the bar */
+        render64(64);
+        play_loops(DRUMS, 2);
+        check("parts: a shorter part is repeated to fit the drums' loop",
+              n_chord == 3 * 2 * starts(ba->chord, ba->len, rg->len));
+
+        fresh(DRUMS);
+        om_set(P_ABC, 0);
+        render64(64);
+        play_loops(DRUMS, 2);
+        check("parts: Auto bass off holds the chord and bass by hand (the OM's)", n_chord == 3 && n_bass == 1);
+
+        /* a chord change while the rhythm plays: now, on the beat, on the bar */
+        om_voicing(0, CH_MAJ, 0, 0, h0, cc, &bs);
+        om_voicing(7, CH_MAJ, 0, 0, h1, cc, &bs);
+        for (i = 0, ok = 0; i < OM_NSTR; i++)
+            ok |= h0[i] != h1[i];
+        check("change: the two chords differ (the test is meaningful)", ok);
+        fresh(DRUMS);
+        om_chord(0, CH_MAJ);
+        om_play(1);
+        om_gate(1);
+        render64(step_samples() * 5 + step_samples() / 2);               /* step 5 */
+        om_chord(7, CH_MAJ);
+        render64(64);
+        check("change: Now moves the strings to the new chord at once", om_str_note[3] == h1[3]);
+
+        fresh(DRUMS);
+        om_set(P_CHANGE, 1);
+        render64(64);
+        om_chord(0, CH_MAJ);
+        om_play(1);
+        om_gate(1);
+        render64(step_samples() * 5 + step_samples() / 2);               /* step 5 */
+        om_chord(7, CH_MAJ);
+        render64(step_samples() * 2);                                    /* step 7: before the beat at step 8 */
+        check("change: Beat waits for the next beat", om_str_note[3] == h0[3] && om_step < 8);
+        render64(step_samples() * 2);                                    /* step 9 */
+        check("change: ... and then changes", om_str_note[3] == h1[3]);
+
+        fresh(DRUMS);
+        om_set(P_CHANGE, 2);
+        render64(64);
+        om_chord(0, CH_MAJ);
+        om_play(1);
+        om_gate(1);
+        render64(step_samples() * 10 + step_samples() / 2);              /* step 10 */
+        om_chord(7, CH_MAJ);
+        render64(step_samples() * 20);                                   /* step 30: before the bar at step 32 */
+        check("change: Bar waits for the next bar", om_str_note[3] == h0[3] && om_step >= 28);
+        render64(step_samples() * 3);                                    /* step 1 of the next bar */
+        check("change: ... and then changes", om_str_note[3] == h1[3] && om_step < 4);
+
+        fresh(DRUMS);
+        om_set(P_CHANGE, 2);
+        render64(64);
+        om_chord(0, CH_MAJ);
+        om_play(1);
+        om_gate(1);
+        render64(step_samples() * 10 + step_samples() / 2);
+        om_chord(7, CH_MAJ);
+        render64(step_samples());
+        om_gate(0);
+        render64(64);
+        check("change: letting go of the chord takes a waiting change", om_str_note[3] == h1[3]);
+
+        fresh(DRUMS);
+        om_set(P_CHANGE, 2);
+        render64(64);
+        om_chord(0, CH_MAJ);
+        om_chord(7, CH_MAJ);
+        render64(64);
+        check("change: with no rhythm playing a change is never made to wait", om_str_note[3] == h1[3]);
+
+        /* swing: a hat on every step; with Swing 100 the steps alternate long and short, about 2 : 1 */
+        for (i = 0; i < 2; i++) {
+            long a = 0, b = 0, m = 0, n = 0;
+            int k;
+            fresh(FUNK);
+            om_set(P_SWING, i ? 100 : 0);
+            render64(64);
+            reset_counts();
+            om_play(1);
+            om_gate(0);
+            render64(step_samples() * 20);
+            for (k = 0; k + 1 < n_hat && k < 16; k++) {
+                if (k & 1)
+                    b += hat_t[k + 1] - hat_t[k], n++;
+                else
+                    a += hat_t[k + 1] - hat_t[k], m++;
+            }
+            if (i == 0) {
+                const float ratio = (float)a / (float)m / ((float)b / (float)n);
+                check("swing: 0 keeps the steps even", ratio > 0.95f && ratio < 1.05f);
+            } else {
+                const float ratio = (float)a / (float)m / ((float)b / (float)n);
+                check("swing: 100 makes a long step then a short one, about 2 : 1", ratio > 1.8f && ratio < 2.2f);
+            }
+        }
+
+        /* the drums' levels: with the other three at 0 only that drum is heard, and at 0 it is silent too */
+        fresh(HOUSE);
+        om_play(1);
+        full = render_rms(44100);
+        check("mix: the drums sound", full > 0.001f);
+        {
+            static const int vol[4] = {P_DLK, P_DLS, P_DLH, P_DLP};
+            static const int rhythm[4] = {FUNK, FUNK, FUNK, 23 /* Rumba: claves */};
+            static const char *const nm[4] = {"Kick", "Snare", "Hat", "Perc"};
+            char msg[80];
+            int v, w;
+            for (v = 0; v < 4; v++) {
+                float alone, off;
+                fresh(rhythm[v]);
+                for (w = 0; w < 4; w++)
+                    om_set(vol[w], w == v ? 100 : 0);
+                render64(64);
+                om_play(1);
+                alone = render_rms(44100);
+                fresh(rhythm[v]);
+                for (w = 0; w < 4; w++)
+                    om_set(vol[w], 0);
+                render64(64);
+                om_play(1);
+                off = render_rms(44100);
+                snprintf(msg, sizeof msg, "mix: %s vol alone is heard, and silent at 0", nm[v]);
+                check(msg, alone > 1e-4f && off < 1e-6f);
+            }
+        }
+    }
+
+    /* quantise and scale lock */
+    {
+        long t0, d;
+        int q, k, ok;
+        uint8_t h0[OM_NSTR], cc[OM_NCHORD], bs;
+        const long st = step_samples();
+        /* a strum 5.3 steps in waits for the next 1/16 (step 6), 1/8 (step 6), 1/4 (step 8) */
+        for (q = 1; q <= 3; q++) {
+            const int want = q == 3 ? 8 : 6;
+            fresh(12);
+            om_set(P_QUANT, q);
+            render64(64);
+            reset_counts();
+            t0 = t_now;
+            om_play(1);
+            render64(st * 5 + st * 3 / 10);
+            om_strum(4);
+            render64(st * 4);
+            d = n_str ? str_t[0] - t0 : -1;
+            check(q == 1 ? "quantize: 1/16 holds a strum until the next step"
+                         : q == 2 ? "quantize: 1/8 holds a strum until the next eighth"
+                                  : "quantize: 1/4 holds a strum until the next beat",
+                  n_str == 1 && d > st * want - 130 && d < st * want + 130);
+        }
+        /* a gesture keeps its spacing: three strings 40 ms apart sound 40 ms apart */
+        fresh(12);
+        om_set(P_QUANT, 3);
+        render64(64);
+        reset_counts();
+        om_play(1);
+        render64(st * 5 + st * 3 / 10);
+        om_strum(2);
+        render64(1764);
+        om_strum(3);
+        render64(1764);
+        om_strum(4);
+        render64(st * 5);
+        check("quantize: a gesture's strings keep their spacing",
+              n_str == 3 && str_t[1] - str_t[0] > 1764 - 130 && str_t[1] - str_t[0] < 1764 + 130 &&
+                  str_t[2] - str_t[1] > 1764 - 130 && str_t[2] - str_t[1] < 1764 + 130);
+        /* off, or no rhythm: at once */
+        fresh(12);
+        om_set(P_QUANT, 0);
+        render64(64);
+        reset_counts();
+        om_play(1);
+        render64(st * 5 + st * 3 / 10);
+        t0 = t_now;
+        om_strum(4);
+        render64(512);
+        check("quantize: Off sounds a strum at once", n_str == 1 && str_t[0] - t0 < 130);
+        fresh(12);
+        om_set(P_QUANT, 3);
+        render64(64);
+        reset_counts();
+        t0 = t_now;
+        om_strum(4);
+        render64(512);
+        check("quantize: with no rhythm playing a strum sounds at once", n_str == 1 && str_t[0] - t0 < 130);
+        fresh(12);
+        om_set(P_QUANT, 3);
+        render64(64);
+        reset_counts();
+        om_play(1);
+        render64(st * 5 + st * 3 / 10);
+        om_strum(4);
+        om_play(0);
+        render64(256);
+        check("quantize: stopping the rhythm lets a waiting strum go", n_str == 1);
+
+        /* scale lock: the plate plays the scale; fixed or following the chord; off gives the chord back */
+        fresh(12);
+        om_chord(0, CH_MAJ);
+        render64(64);
+        om_voicing(0, CH_MAJ, 0, 0, h0, cc, &bs);
+        om_set(P_SCALE, 3);                                  /* major pentatonic on the chord's root, C */
+        render64(64);
+        for (k = 0, ok = 1; k < OM_NSTR; k++) {
+            const int pc = om_str_note[k] % 12;
+            ok &= pc == 0 || pc == 2 || pc == 4 || pc == 7 || pc == 9;
+            if (k) ok &= om_str_note[k] > om_str_note[k - 1];
+        }
+        check("scale: Maj pent plays only its five notes, rising", ok);
+        check("scale: a pentatonic repeats each octave", om_str_note[5] - om_str_note[0] == 12 && om_str_note[0] % 12 == 0);
+        om_chord(7, CH_MAJ);
+        render64(64);
+        check("scale: with Key on Chord, a new chord moves the key", om_str_note[0] % 12 == 7);
+        om_set(P_SKEY, 10);                                  /* fixed on A */
+        om_set(P_SCALE, 4);                                  /* minor pentatonic: A C D E G */
+        render64(64);
+        for (k = 0, ok = 1; k < OM_NSTR; k++) {
+            const int pc = om_str_note[k] % 12;
+            ok &= pc == 9 || pc == 0 || pc == 2 || pc == 4 || pc == 7;
+        }
+        check("scale: a fixed Key A with Min pent plays A C D E G", ok && om_str_note[0] % 12 == 9);
+        om_chord(2, CH_MIN);
+        render64(64);
+        check("scale: a fixed key ignores chord changes", om_str_note[0] % 12 == 9);
+        om_set(P_SCALE, 1);
+        render64(64);
+        check("scale: Major has seven notes to the octave", om_str_note[7] - om_str_note[0] == 12);
+        om_set(P_SCALE, 0);
+        om_chord(0, CH_MAJ);
+        render64(64);
+        for (k = 0, ok = 1; k < OM_NSTR; k++)
+            ok &= om_str_note[k] == h0[k];
+        check("scale: Chord gives the chord's own notes back", ok);
+    }
+
+    /* the chord loop, and the user's drum patterns */
+    {
+        enum { POLKA = 13, BOSSA = 10 };
+        const long st = step_samples();
+        uint8_t hc[OM_NSTR], hg[OM_NSTR], cc[OM_NCHORD], bs, ev[OM_PROG_MAX][3];
+        int len, n, k, ok;
+        char nm[16];
+
+        om_voicing(0, CH_MAJ, 0, 0, hc, cc, &bs);
+        om_voicing(7, CH_MAJ, 0, 0, hg, cc, &bs);
+        fresh(POLKA);
+        om_set(P_PBARS, 1);                       /* one bar: 4 beats, 16 steps */
+        om_set(P_PROG, 1);                        /* Rec: waits for the rhythm's first step */
+        render64(64);
+        check("loop: Rec waits for the rhythm", om_prog_state == 1);
+        om_play(1);
+        render64(st / 2);                         /* step 0: recording */
+        check("loop: recording starts on the rhythm's first step", om_prog_state == 2);
+        om_chord(0, CH_MAJ);                      /* C on beat 0 */
+        om_gate(1);
+        render64(st * 7 + st / 2);                /* step 7: the second half of beat 1 */
+        om_chord(7, CH_MAJ);                      /* G: counts as beat 2 */
+        render64(st * 4);
+        om_gate(0);
+        render64(st * 6);                         /* past the loop's end (step 16) */
+        check("loop: a full loop plays itself back", om_prog_state == 4 && om_prog_auto == 1);
+        n = om_prog_get(ev, &len);
+        check("loop: it recorded two chords over four beats", n == 2 && len == 4);
+        check("loop: ... C on beat 0 and G on beat 2 (the late press rounds to the next beat)",
+              ev[0][0] == 0 && ev[0][1] == 0 && ev[1][0] == 2 && ev[1][1] == 7);
+        /* now playing with no key held: find the loop's start, then check each beat's chord */
+        fresh(POLKA);
+        om_set(P_PBARS, 1);
+        om_prog_load((const uint8_t(*)[3])ev, n, len);
+        om_set(P_PROG, 2);
+        render64(64);
+        check("loop: Play waits for the rhythm", om_prog_state == 3);
+        reset_counts();
+        om_play(1);
+        render64(st / 2);                         /* step 0 */
+        check("loop: playing begins on the first step, with the first chord", om_prog_state == 4 && om_str_note[3] == hc[3]);
+        render64(st * 5);                         /* step 5: beat 1 */
+        ok = om_str_note[3] == hc[3];
+        render64(st * 4);                         /* step 9: beat 2 */
+        ok &= om_str_note[3] == hg[3];
+        render64(st * 4);                         /* step 13: beat 3 */
+        ok &= om_str_note[3] == hg[3];
+        render64(st * 4);                         /* step 17 = 1: the loop came round: C again */
+        ok &= om_str_note[3] == hc[3];
+        check("loop: each beat has its chord, and the loop repeats", ok);
+        check("loop: the chord sounds with no key held (the rhythm's chord part plays)", n_chord > 0);
+        om_play(0);
+        render64(st);
+        check("loop: stopping the rhythm leaves the loop waiting", om_prog_state == 3);
+        om_play(1);
+        render64(st / 2);
+        check("loop: ... and it starts again from the top", om_prog_state == 4 && om_prog_beat == 0);
+        om_set(P_PROG, 0);
+        render64(64);
+        check("loop: Off stops it", om_prog_state == 0);
+        /* nothing recorded: no loop */
+        fresh(POLKA);
+        om_set(P_PBARS, 1);
+        om_set(P_PROG, 1);
+        render64(64);
+        om_play(1);
+        render64(st * 20);
+        check("loop: a loop recorded with no chord is not played", om_prog_state == 0 && om_prog_auto == 2);
+
+        /* the user's patterns */
+        om_user(0)->len = 16;
+        memset(om_user(0)->drum, 0, 32);
+        om_user(0)->drum[0] = 1;                  /* kick */
+        om_user(0)->drum[4] = 16;                 /* snare */
+        om_user(0)->drum[8] = 1 | 4;              /* kick and hat */
+        fresh(0);
+        om_set(P_RHYTHM, 26);
+        render64(64);
+        om_param_text(P_RHYTHM, 26, nm);
+        check("user: the Rhythm knob reaches User 1 and User 2", om_param_info(P_RHYTHM)->hi == 27 && !strcmp(nm, "User 1"));
+        play_loops(26, 2);
+        check("user: it plays exactly the steps set (2 loops of 16 steps)", n_hits == 2 * 4);
+        k = om_rhythm(26)->len;
+        check("user: its length is its own", k == 16);
+        fresh(0);
+        om_set(P_RHYTHM, 26);
+        om_set(P_CFROM, BOSSA + 1);               /* user drums, Bossa's chord part */
+        render64(64);
+        play_loops(26, 2);
+        check("user: another rhythm can supply its chord part",
+              n_chord == 3 * 2 * starts(om_rhythm(BOSSA)->chord, om_rhythm(BOSSA)->len, 16));
+        fresh(0);
+        om_drum(0);                               /* slot 0: the kick */
+        check("user: a drum can be sounded to audition it", render_rms(8192) > 1e-4f);
+    }
+
+    /* the fill: every 2nd, 4th or 8th loop ends in a snare roll */
+    {
+        enum { POLKA = 13 };
+        const om_rhythm_t *pk = om_rhythm(POLKA);
+        int k, base = 0, extra = 0;
+        for (k = 0; k < pk->len; k++)
+            base += pk->drum[k] >> 4 & 1;
+        for (k = pk->len - 4; k < pk->len; k++)
+            extra += !(pk->drum[k] >> 4 & 1);            /* the roll adds a snare only where there is none */
+        fresh(POLKA);
+        play_loops(POLKA, 4);
+        check("fill: Off leaves the snare alone", n_snare == 4 * base);
+        fresh(POLKA);
+        om_set(P_FILL, 1);
+        render64(64);
+        play_loops(POLKA, 4);
+        check("fill: Every 2 rolls the last beat of loops 2 and 4", n_snare == 4 * base + 2 * extra);
+        fresh(POLKA);
+        om_set(P_FILL, 2);
+        render64(64);
+        play_loops(POLKA, 4);
+        check("fill: Every 4 rolls the last beat of loop 4 only", n_snare == 4 * base + extra);
+        fresh(POLKA);
+        om_set(P_FILL, 3);
+        render64(64);
+        play_loops(POLKA, 4);
+        check("fill: Every 8 has not come yet after 4 loops", n_snare == 4 * base);
+        reset_counts();
+        render64((long)4 * pk->len * step_samples());          /* on, loops 5 to 8 */
+        check("fill: ... and has by the 8th loop", n_snare == 4 * base + extra);
     }
     printf("%s\n", bad ? "OMNI TEST FAILED" : "omni test passed");
     return bad != 0;
